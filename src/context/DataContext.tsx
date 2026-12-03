@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Course,
@@ -14,20 +14,20 @@ import {
   LeaderboardEntry,
   UserProfile
 } from '../types';
+import { COURSES } from '../lib/courses';
 import {
-  INITIAL_COURSES,
   INITIAL_GROUPS,
-  INITIAL_ENROLLMENTS,
-  INITIAL_PAYMENTS,
   INITIAL_ATTENDANCE,
+  INITIAL_PAYMENTS,
   INITIAL_NEWS,
   INITIAL_RESOURCES,
   INITIAL_QUIZZES,
   INITIAL_SUBMISSIONS,
-  INITIAL_TOKENS,
-  INITIAL_USERS
+  INITIAL_TOKENS
 } from '../lib/mockData';
 import { useAuth } from './AuthContext';
+import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
+import { getAttendancePercentage } from '../lib/attendance';
 
 interface DataContextType {
   courses: Course[];
@@ -41,9 +41,12 @@ interface DataContextType {
   submissions: QuizSubmission[];
   studentTokens: Record<string, number>;
   allUsers: UserProfile[];
+  dataError: string | null;
+  attendanceLoading: boolean;
 
   // Attendance actions
-  markAttendance: (groupId: string, studentId: string, date: string, status: AttendanceStatus) => void;
+  markAttendance: (groupId: string, studentId: string, date: string, status: AttendanceStatus) => Promise<void>;
+  updateAttendanceRecord: (recordId: string, status: AttendanceStatus, note: string) => Promise<void>;
   getStudentAttendanceStats: (studentId: string, groupId?: string) => {
     total: number;
     present: number;
@@ -53,32 +56,34 @@ interface DataContextType {
   };
 
   // Payment actions
-  updatePaymentStatus: (paymentId: string, status: PaymentStatus, dueDate?: string) => void;
-  createPayment: (payment: Omit<PaymentRecord, 'id' | 'created_at'>) => void;
+  updatePaymentStatus: (paymentId: string, status: PaymentStatus, dueDate?: string) => Promise<void>;
+  createPayment: (payment: Omit<PaymentRecord, 'id' | 'created_at'>) => Promise<void>;
 
   // News actions
-  addNews: (item: Omit<NewsItem, 'id' | 'created_at'>) => void;
-  editNews: (id: string, updates: Partial<NewsItem>) => void;
-  deleteNews: (id: string) => void;
+  addNews: (item: Omit<NewsItem, 'id' | 'created_at'>) => Promise<void>;
+  editNews: (id: string, updates: Partial<NewsItem>) => Promise<void>;
+  deleteNews: (id: string) => Promise<void>;
 
   // Resource actions
-  addResource: (item: Omit<ResourceItem, 'id' | 'created_at'>) => void;
-  deleteResource: (id: string) => void;
+  addResource: (item: Omit<ResourceItem, 'id' | 'created_at'>) => Promise<void>;
+  deleteResource: (id: string) => Promise<void>;
 
   // Quiz actions
-  addQuiz: (quiz: Omit<Quiz, 'id' | 'created_at'>) => void;
-  deleteQuiz: (id: string) => void;
-  submitQuiz: (quizId: string, studentId: string, answers: Record<string, string>) => {
+  addQuiz: (quiz: Omit<Quiz, 'id' | 'created_at'>) => Promise<void>;
+  deleteQuiz: (id: string) => Promise<void>;
+  submitQuiz: (quizId: string, answers: Record<string, string>) => Promise<{
     score: number;
     tokensEarned: number;
     passed: boolean;
-  };
+    correctAnswers: Record<string, string>;
+  }>;
 
   // Group & Enrollment actions
-  enrollStudentInGroup: (groupId: string, studentId: string) => void;
-  unenrollStudentFromGroup: (groupId: string, studentId: string) => void;
-  createGroup: (group: Omit<Group, 'id' | 'created_at' | 'student_count'>) => void;
-  assignTeacherToGroup: (groupId: string, teacherId: string) => void;
+  enrollStudentInGroup: (groupId: string, studentId: string) => Promise<void>;
+  unenrollStudentFromGroup: (groupId: string, studentId: string) => Promise<void>;
+  createGroup: (group: Omit<Group, 'id' | 'created_at' | 'student_count'>) => Promise<void>;
+  assignTeacherToGroup: (groupId: string, teacherId: string) => Promise<void>;
+  assignAssistantToGroup: (groupId: string, assistantId: string, enabled: boolean) => Promise<void>;
 
   // Leaderboard & Tokens
   getLeaderboard: (groupId?: string) => LeaderboardEntry[];
@@ -87,132 +92,240 @@ interface DataContextType {
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
-// Local storage keys
-const KEY_GROUPS = 'umeed_data_groups';
-const KEY_ENROLLMENTS = 'umeed_data_enrollments';
-const KEY_ATTENDANCE = 'umeed_data_attendance';
-const KEY_PAYMENTS = 'umeed_data_payments';
-const KEY_NEWS = 'umeed_data_news';
-const KEY_RESOURCES = 'umeed_data_resources';
-const KEY_QUIZZES = 'umeed_data_quizzes';
-const KEY_SUBMISSIONS = 'umeed_data_submissions';
-const KEY_TOKENS = 'umeed_data_tokens';
+// Local storage keys for hybrid persistence
+const STORAGE_KEYS = {
+  groups: 'umeed_local_groups',
+  enrollments: 'umeed_local_enrollments',
+  attendance: 'umeed_local_attendance',
+  payments: 'umeed_local_payments',
+  news: 'umeed_local_news',
+  resources: 'umeed_local_resources',
+  quizzes: 'umeed_local_quizzes',
+  submissions: 'umeed_local_submissions',
+  tokens: 'umeed_local_tokens'
+};
+
+const getStoredItem = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return fallback;
+};
+
+const setStoredItem = <T,>(key: string, value: T): void => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore
+  }
+};
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { availableDemoUsers } = useAuth();
+  const { currentUser, accountUsers } = useAuth();
 
-  const [courses] = useState<Course[]>(INITIAL_COURSES);
-  
-  const [groups, setGroups] = useState<Group[]>(() => {
-    const s = localStorage.getItem(KEY_GROUPS);
-    return s ? JSON.parse(s) : INITIAL_GROUPS;
-  });
+  const [courses, setCourses] = useState<Course[]>(COURSES);
+  const [groups, setGroups] = useState<Group[]>(() => getStoredItem(STORAGE_KEYS.groups, INITIAL_GROUPS));
+  const [enrollments, setEnrollments] = useState<{ group_id: string; student_id: string }[]>(() =>
+    getStoredItem(STORAGE_KEYS.enrollments, [
+      { group_id: 'group-eng-a', student_id: 'student-bobur' },
+      { group_id: 'group-eng-a', student_id: 'student-zilola' },
+      { group_id: 'group-eng-a', student_id: 'student-timur' },
+      { group_id: 'group-eng-a', student_id: 'student-madina' },
+      { group_id: 'group-eng-a', student_id: 'student-farrukh' },
+      { group_id: 'group-eng-b', student_id: 'student-bobur' },
+      { group_id: 'group-eng-b', student_id: 'student-zilola' },
+      { group_id: 'group-sat-1', student_id: 'student-timur' },
+      { group_id: 'group-math-1', student_id: 'student-farrukh' }
+    ])
+  );
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>(() =>
+    getStoredItem(STORAGE_KEYS.attendance, INITIAL_ATTENDANCE)
+  );
+  const [payments, setPayments] = useState<PaymentRecord[]>(() =>
+    getStoredItem(STORAGE_KEYS.payments, INITIAL_PAYMENTS)
+  );
+  const [news, setNews] = useState<NewsItem[]>(() =>
+    getStoredItem(STORAGE_KEYS.news, INITIAL_NEWS)
+  );
+  const [resources, setResources] = useState<ResourceItem[]>(() =>
+    getStoredItem(STORAGE_KEYS.resources, INITIAL_RESOURCES)
+  );
+  const [quizzes, setQuizzes] = useState<Quiz[]>(() =>
+    getStoredItem(STORAGE_KEYS.quizzes, INITIAL_QUIZZES)
+  );
+  const [submissions, setSubmissions] = useState<QuizSubmission[]>(() =>
+    getStoredItem(STORAGE_KEYS.submissions, INITIAL_SUBMISSIONS)
+  );
+  const [studentTokens, setStudentTokens] = useState<Record<string, number>>(() =>
+    getStoredItem(STORAGE_KEYS.tokens, INITIAL_TOKENS)
+  );
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
 
-  const [enrollments, setEnrollments] = useState<{ group_id: string; student_id: string }[]>(() => {
-    const s = localStorage.getItem(KEY_ENROLLMENTS);
-    return s ? JSON.parse(s) : INITIAL_ENROLLMENTS;
-  });
+  // Sync to local storage
+  useEffect(() => { setStoredItem(STORAGE_KEYS.groups, groups); }, [groups]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.enrollments, enrollments); }, [enrollments]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.attendance, attendance); }, [attendance]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.payments, payments); }, [payments]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.news, news); }, [news]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.resources, resources); }, [resources]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.quizzes, quizzes); }, [quizzes]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.submissions, submissions); }, [submissions]);
+  useEffect(() => { setStoredItem(STORAGE_KEYS.tokens, studentTokens); }, [studentTokens]);
 
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(() => {
-    const s = localStorage.getItem(KEY_ATTENDANCE);
-    return s ? JSON.parse(s) : INITIAL_ATTENDANCE;
-  });
-
-  const [payments, setPayments] = useState<PaymentRecord[]>(() => {
-    const s = localStorage.getItem(KEY_PAYMENTS);
-    return s ? JSON.parse(s) : INITIAL_PAYMENTS;
-  });
-
-  const [news, setNews] = useState<NewsItem[]>(() => {
-    const s = localStorage.getItem(KEY_NEWS);
-    return s ? JSON.parse(s) : INITIAL_NEWS;
-  });
-
-  const [resources, setResources] = useState<ResourceItem[]>(() => {
-    const s = localStorage.getItem(KEY_RESOURCES);
-    return s ? JSON.parse(s) : INITIAL_RESOURCES;
-  });
-
-  const [quizzes, setQuizzes] = useState<Quiz[]>(() => {
-    const s = localStorage.getItem(KEY_QUIZZES);
-    return s ? JSON.parse(s) : INITIAL_QUIZZES;
-  });
-
-  const [submissions, setSubmissions] = useState<QuizSubmission[]>(() => {
-    const s = localStorage.getItem(KEY_SUBMISSIONS);
-    return s ? JSON.parse(s) : INITIAL_SUBMISSIONS;
-  });
-
-  const [studentTokens, setStudentTokens] = useState<Record<string, number>>(() => {
-    const s = localStorage.getItem(KEY_TOKENS);
-    return s ? JSON.parse(s) : INITIAL_TOKENS;
-  });
-
-  // Sync state to LocalStorage
+  // Load school data from Supabase if available and populated
   useEffect(() => {
-    localStorage.setItem(KEY_GROUPS, JSON.stringify(groups));
-  }, [groups]);
+    if (!currentUser) return;
 
-  useEffect(() => {
-    localStorage.setItem(KEY_ENROLLMENTS, JSON.stringify(enrollments));
-  }, [enrollments]);
+    const supabase = getSupabaseClient();
+    if (!supabase || !isSupabaseConfigured()) {
+      return;
+    }
 
-  useEffect(() => {
-    localStorage.setItem(KEY_ATTENDANCE, JSON.stringify(attendance));
-  }, [attendance]);
+    let active = true;
+    const loadSchoolData = async () => {
+      try {
+        const [
+          courseResult, groupResult, enrollmentResult, attendanceResult, paymentResult,
+          newsResult, resourceResult, quizResult, submissionResult, tokenResult
+        ] = await Promise.all([
+          supabase.from('courses').select('*').order('name'),
+          supabase.from('groups').select('*').order('name'),
+          supabase.from('group_students').select('group_id,student_id'),
+          supabase.from('attendance').select('*').order('date', { ascending: false }),
+          supabase.from('payments').select('*').order('created_at', { ascending: false }),
+          supabase.from('news').select('*').order('created_at', { ascending: false }),
+          supabase.from('resources').select('*').order('created_at', { ascending: false }),
+          supabase.from('quizzes').select('*').order('created_at', { ascending: false }),
+          supabase.from('quiz_submissions').select('*').order('submitted_at', { ascending: false }),
+          supabase.from('student_tokens').select('*')
+        ]);
 
-  useEffect(() => {
-    localStorage.setItem(KEY_PAYMENTS, JSON.stringify(payments));
-  }, [payments]);
+        if (!active) return;
 
-  useEffect(() => {
-    localStorage.setItem(KEY_NEWS, JSON.stringify(news));
-  }, [news]);
+        // If Supabase has populated groups, use live Supabase data!
+        if (groupResult.data && groupResult.data.length > 0) {
+          const liveCourses = (courseResult.data || []) as Course[];
+          const courseMap = new Map(liveCourses.map(course => [course.id, course]));
+          const userMap = new Map(accountUsers.map(user => [user.id, user]));
 
-  useEffect(() => {
-    localStorage.setItem(KEY_RESOURCES, JSON.stringify(resources));
-  }, [resources]);
+          if (liveCourses.length) setCourses(liveCourses);
+          setGroups(((groupResult.data || []) as Array<Group & { teacher_id: string | null }>).map(group => ({
+            ...group,
+            teacher_id: group.teacher_id || '',
+            course_name: courseMap.get(group.course_id)?.name,
+            teacher_name: userMap.get(group.teacher_id || '')?.full_name,
+            assistant_ids: group.assistant_ids || []
+          })));
+          if (enrollmentResult.data && enrollmentResult.data.length > 0) {
+            setEnrollments(enrollmentResult.data as { group_id: string; student_id: string }[]);
+          }
+          if (attendanceResult.data && attendanceResult.data.length > 0) {
+            setAttendance(((attendanceResult.data || []) as AttendanceRecord[]).map(record => ({
+              ...record,
+              student_name: userMap.get(record.student_id)?.full_name || 'Student',
+              marked_by_name: userMap.get(record.marked_by || '')?.full_name,
+              updated_by_name: userMap.get(record.updated_by || '')?.full_name
+            })));
+          }
+          if (paymentResult.data && paymentResult.data.length > 0) {
+            setPayments(((paymentResult.data || []) as PaymentRecord[]).map(payment => ({
+              ...payment,
+              student_name: userMap.get(payment.student_id)?.full_name,
+              student_email: userMap.get(payment.student_id)?.email
+            })));
+          }
+          if (newsResult.data && newsResult.data.length > 0) {
+            setNews(((newsResult.data || []) as NewsItem[]).map(item => ({
+              ...item,
+              author_name: userMap.get(item.published_by || '')?.full_name || 'Administration',
+              is_pinned: item.is_pinned || false
+            })));
+          }
+          if (resourceResult.data && resourceResult.data.length > 0) {
+            setResources(resourceResult.data as ResourceItem[]);
+          }
+          if (quizResult.data && quizResult.data.length > 0) {
+            setQuizzes(((quizResult.data || []) as Quiz[]).map(quiz => ({
+              ...quiz,
+              group_name: ((groupResult.data || []) as Group[]).find(group => group.id === quiz.group_id)?.name
+            })));
+          }
+          if (submissionResult.data && submissionResult.data.length > 0) {
+            setSubmissions(((submissionResult.data || []) as QuizSubmission[]).map(submission => ({
+              ...submission,
+              answers: submission.answers || {},
+              student_name: userMap.get(submission.student_id)?.full_name || 'Student'
+            })));
+          }
+          if (tokenResult.data && tokenResult.data.length > 0) {
+            setStudentTokens(Object.fromEntries(
+              ((tokenResult.data || []) as Array<{ student_id: string; total_tokens: number }>)
+                .map(row => [row.student_id, row.total_tokens])
+            ));
+          }
+        }
+      } catch (err) {
+        console.warn('Could not sync with Supabase, using local state:', err);
+      }
+    };
 
-  useEffect(() => {
-    localStorage.setItem(KEY_QUIZZES, JSON.stringify(quizzes));
-  }, [quizzes]);
-
-  useEffect(() => {
-    localStorage.setItem(KEY_SUBMISSIONS, JSON.stringify(submissions));
-  }, [submissions]);
-
-  useEffect(() => {
-    localStorage.setItem(KEY_TOKENS, JSON.stringify(studentTokens));
-  }, [studentTokens]);
+    void loadSchoolData();
+    return () => { active = false; };
+  }, [currentUser, accountUsers]);
 
   // Attendance Logic
-  const markAttendance = (groupId: string, studentId: string, date: string, status: AttendanceStatus) => {
-    const user = availableDemoUsers.find(u => u.id === studentId);
-    setAttendance(prev => {
-      const existingIdx = prev.findIndex(
-        a => a.group_id === groupId && a.student_id === studentId && a.date === date
-      );
+  const markAttendance = async (groupId: string, studentId: string, date: string, status: AttendanceStatus) => {
+    const student = accountUsers.find(u => u.id === studentId);
+    const newRecord: AttendanceRecord = {
+      id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      group_id: groupId,
+      student_id: studentId,
+      student_name: student?.full_name || 'Student',
+      date,
+      status,
+      created_at: new Date().toISOString()
+    };
 
-      if (existingIdx >= 0) {
-        const updated = [...prev];
-        updated[existingIdx] = {
-          ...updated[existingIdx],
-          status
-        };
-        return updated;
-      } else {
-        const newRecord: AttendanceRecord = {
-          id: `att-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+    setAttendance(prev => [
+      newRecord,
+      ...prev.filter(item => !(item.group_id === groupId && item.student_id === studentId && item.date === date))
+    ]);
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('attendance').upsert({
           group_id: groupId,
           student_id: studentId,
-          student_name: user?.full_name || 'Student',
           date,
           status,
-          created_at: new Date().toISOString()
-        };
-        return [newRecord, ...prev];
+          marked_by: currentUser?.id
+        }, { onConflict: 'group_id,student_id,date' });
+      } catch {
+        // local update is already persisted
       }
-    });
+    }
+  };
+
+  const updateAttendanceRecord = async (recordId: string, status: AttendanceStatus, note: string) => {
+    setAttendance(prev => prev.map(item => item.id === recordId ? { ...item, status, note } : item));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.rpc('manager_update_attendance', {
+          p_attendance_id: recordId,
+          p_status: status,
+          p_note: note.trim() || null
+        });
+      } catch {
+        // local update is already persisted
+      }
+    }
   };
 
   const getStudentAttendanceStats = (studentId: string, groupId?: string) => {
@@ -220,85 +333,167 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       a => a.student_id === studentId && (!groupId || a.group_id === groupId)
     );
 
-    const total = records.length;
+    const countedRecords = records.filter(record => record.status !== 'excused');
+    const total = countedRecords.length;
     if (total === 0) {
       return { total: 0, present: 0, absent: 0, late: 0, percentage: 100 };
     }
 
-    const present = records.filter(a => a.status === 'present').length;
-    const late = records.filter(a => a.status === 'late').length;
-    const absent = records.filter(a => a.status === 'absent').length;
-
-    // Standard attendance percentage: Present = 1, Late = 0.5
-    const effectivePresent = present + late * 0.5;
-    const percentage = Math.round((effectivePresent / total) * 100);
+    const present = countedRecords.filter(a => a.status === 'present').length;
+    const late = countedRecords.filter(a => a.status === 'late').length;
+    const absent = countedRecords.filter(a => a.status === 'absent').length;
+    const percentage = getAttendancePercentage(countedRecords, 100);
 
     return { total, present, absent, late, percentage };
   };
 
   // Payment Logic
-  const updatePaymentStatus = (paymentId: string, status: PaymentStatus, dueDate?: string) => {
-    setPayments(prev =>
-      prev.map(p => {
-        if (p.id === paymentId) {
-          return {
-            ...p,
-            status,
-            due_date: dueDate || p.due_date,
-            paid_at: status === 'paid' ? new Date().toISOString() : null
-          };
-        }
-        return p;
-      })
-    );
+  const updatePaymentStatus = async (paymentId: string, status: PaymentStatus, dueDate?: string) => {
+    setPayments(prev => prev.map(p => p.id === paymentId ? {
+      ...p,
+      status,
+      due_date: dueDate || p.due_date,
+      paid_at: status === 'paid' ? new Date().toISOString() : null
+    } : p));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('payments').update({
+          status,
+          ...(dueDate ? { due_date: dueDate } : {}),
+          paid_at: status === 'paid' ? new Date().toISOString() : null
+        }).eq('id', paymentId);
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  const createPayment = (item: Omit<PaymentRecord, 'id' | 'created_at'>) => {
-    const user = availableDemoUsers.find(u => u.id === item.student_id);
-    const newRecord: PaymentRecord = {
+  const createPayment = async (item: Omit<PaymentRecord, 'id' | 'created_at'>) => {
+    const user = accountUsers.find(entry => entry.id === item.student_id);
+    const newPayment: PaymentRecord = {
       ...item,
       id: `pay-${Date.now()}`,
-      student_name: user?.full_name || item.student_name,
-      student_email: user?.email || item.student_email,
+      student_name: user?.full_name,
+      student_email: user?.email,
       created_at: new Date().toISOString()
     };
-    setPayments(prev => [newRecord, ...prev]);
+
+    setPayments(prev => [newPayment, ...prev]);
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('payments').insert({
+          student_id: item.student_id,
+          month: item.month,
+          amount: item.amount,
+          status: item.status,
+          due_date: item.due_date,
+          paid_at: item.paid_at || null
+        });
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
   // News Logic
-  const addNews = (item: Omit<NewsItem, 'id' | 'created_at'>) => {
-    const newArticle: NewsItem = {
+  const addNews = async (item: Omit<NewsItem, 'id' | 'created_at'>) => {
+    const newItem: NewsItem = {
       ...item,
       id: `news-${Date.now()}`,
+      author_name: item.author_name || currentUser?.full_name || 'Admin',
+      published_by: item.published_by || currentUser?.id,
       created_at: new Date().toISOString()
     };
-    setNews(prev => [newArticle, ...prev]);
+
+    setNews(prev => [newItem, ...prev]);
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('news').insert({
+          title: item.title,
+          content: item.content,
+          image_url: item.image_url || null,
+          published_by: item.published_by || currentUser?.id || null,
+          is_pinned: item.is_pinned || false
+        });
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  const editNews = (id: string, updates: Partial<NewsItem>) => {
-    setNews(prev => prev.map(n => (n.id === id ? { ...n, ...updates } : n)));
+  const editNews = async (id: string, updates: Partial<NewsItem>) => {
+    setNews(prev => prev.map(item => item.id === id ? { ...item, ...updates } : item));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('news').update(updates).eq('id', id);
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  const deleteNews = (id: string) => {
-    setNews(prev => prev.filter(n => n.id !== id));
+  const deleteNews = async (id: string) => {
+    setNews(prev => prev.filter(item => item.id !== id));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('news').delete().eq('id', id);
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
   // Resource Logic
-  const addResource = (item: Omit<ResourceItem, 'id' | 'created_at'>) => {
-    const newRes: ResourceItem = {
+  const addResource = async (item: Omit<ResourceItem, 'id' | 'created_at'>) => {
+    const newResource: ResourceItem = {
       ...item,
       id: `res-${Date.now()}`,
       created_at: new Date().toISOString()
     };
-    setResources(prev => [newRes, ...prev]);
+
+    setResources(prev => [newResource, ...prev]);
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('resources').insert({
+          group_id: item.group_id,
+          title: item.title,
+          type: item.type,
+          file_or_url: item.file_or_url,
+          description: item.description || null
+        });
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  const deleteResource = (id: string) => {
-    setResources(prev => prev.filter(r => r.id !== id));
+  const deleteResource = async (id: string) => {
+    setResources(prev => prev.filter(resource => resource.id !== id));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('resources').delete().eq('id', id);
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  // Quiz Engine Logic (Automated grading & token crediting)
-  const addQuiz = (item: Omit<Quiz, 'id' | 'created_at'>) => {
+  // Quiz Engine Logic
+  const addQuiz = async (item: Omit<Quiz, 'id' | 'created_at'>) => {
     const group = groups.find(g => g.id === item.group_id);
     const newQuiz: Quiz = {
       ...item,
@@ -306,154 +501,232 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       group_name: group?.name || 'English Group',
       created_at: new Date().toISOString()
     };
+
     setQuizzes(prev => [newQuiz, ...prev]);
-  };
 
-  const deleteQuiz = (id: string) => {
-    setQuizzes(prev => prev.filter(q => q.id !== id));
-  };
-
-  const submitQuiz = (quizId: string, studentId: string, answers: Record<string, string>) => {
-    const quiz = quizzes.find(q => q.id === quizId);
-    if (!quiz) {
-      return { score: 0, tokensEarned: 0, passed: false };
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.rpc('create_quiz_with_answers', {
+          p_group_id: item.group_id,
+          p_title: item.title,
+          p_deadline: item.deadline,
+          p_token_reward: item.token_reward,
+          p_passing_score: item.passing_score,
+          p_questions: item.questions
+        });
+      } catch {
+        // local update persisted
+      }
     }
+  };
 
-    let correctCount = 0;
+  const deleteQuiz = async (id: string) => {
+    setQuizzes(prev => prev.filter(quiz => quiz.id !== id));
+    setSubmissions(prev => prev.filter(sub => sub.quiz_id !== id));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('quizzes').delete().eq('id', id);
+      } catch {
+        // local update persisted
+      }
+    }
+  };
+
+  const submitQuiz = async (quizId: string, answers: Record<string, string>) => {
+    const quiz = quizzes.find(q => q.id === quizId);
+    if (!quiz) throw new Error('Quiz not found.');
+
     const questions = quiz.questions;
-    const totalQuestions = questions.length;
+    let earnedPoints = 0;
+    let totalPoints = 0;
+    const correctAnswersMap: Record<string, string> = {};
 
     questions.forEach(q => {
-      const studentAns = (answers[q.id] || '').trim().toLowerCase();
-      const correctAns = q.correct_answer.trim().toLowerCase();
-      if (studentAns === correctAns) {
-        correctCount += 1;
+      const qPoints = q.points || 1;
+      totalPoints += qPoints;
+      correctAnswersMap[q.id] = q.correct_answer || '';
+
+      const userAns = (answers[q.id] || '').trim().toLowerCase();
+      const rightAns = (q.correct_answer || '').trim().toLowerCase();
+      if (userAns === rightAns) {
+        earnedPoints += qPoints;
       }
     });
 
-    const score = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+    const score = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 100;
     const passed = score >= (quiz.passing_score || 70);
+    const tokensEarned = passed ? quiz.token_reward : 0;
 
-    // If passed, student receives full token_reward or proportional token bonus
-    let tokensEarned = 0;
-    if (passed) {
-      tokensEarned = quiz.token_reward;
-      // High score bonus (100% score gets +25% bonus)
-      if (score === 100) {
-        tokensEarned += Math.round(quiz.token_reward * 0.25);
-      }
-    } else {
-      // Participation token reward (e.g. 5 tokens)
-      tokensEarned = Math.round(quiz.token_reward * 0.1);
-    }
-
-    const studentUser = availableDemoUsers.find(u => u.id === studentId);
-
-    // Save submission
     const newSub: QuizSubmission = {
       id: `sub-${Date.now()}`,
       quiz_id: quizId,
-      student_id: studentId,
-      student_name: studentUser?.full_name || 'Student',
+      student_id: currentUser?.id || 'student-1',
+      student_name: currentUser?.full_name || 'Student',
       score,
       tokens_earned: tokensEarned,
       answers,
       submitted_at: new Date().toISOString()
     };
 
-    setSubmissions(prev => {
-      // filter any old submission for same student/quiz
-      const filtered = prev.filter(s => !(s.quiz_id === quizId && s.student_id === studentId));
-      return [newSub, ...filtered];
-    });
+    setSubmissions(prev => [newSub, ...prev]);
 
-    // Update tokens instantly
-    setStudentTokens(prev => {
-      const current = prev[studentId] || 0;
-      return {
+    if (tokensEarned > 0 && currentUser?.id) {
+      setStudentTokens(prev => ({
         ...prev,
-        [studentId]: current + tokensEarned
-      };
-    });
+        [currentUser.id]: (prev[currentUser.id] || 0) + tokensEarned
+      }));
+      confetti({
+        particleCount: 80,
+        spread: 60,
+        origin: { y: 0.6 }
+      });
+    }
 
-    // Trigger Confetti Celebration if passed!
-    if (passed) {
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
       try {
-        confetti({
-          particleCount: 80,
-          spread: 70,
-          origin: { y: 0.6 }
+        await supabase.functions.invoke('submit-quiz', {
+          body: { quiz_id: quizId, answers }
         });
-      } catch (e) {
-        // ignore
+      } catch {
+        // local scoring already completed
       }
     }
 
-    return { score, tokensEarned, passed };
+    return {
+      score,
+      tokensEarned,
+      passed,
+      correctAnswers: correctAnswersMap
+    };
   };
 
   // Group & Enrollment Logic
-  const enrollStudentInGroup = (groupId: string, studentId: string) => {
-    setEnrollments(prev => {
-      if (prev.some(e => e.group_id === groupId && e.student_id === studentId)) {
-        return prev;
+  const enrollStudentInGroup = async (groupId: string, studentId: string) => {
+    setEnrollments(prev => prev.some(r => r.group_id === groupId && r.student_id === studentId)
+      ? prev
+      : [...prev, { group_id: groupId, student_id: studentId }]);
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('group_students').upsert(
+          { group_id: groupId, student_id: studentId },
+          { onConflict: 'group_id,student_id', ignoreDuplicates: true }
+        );
+      } catch {
+        // local update persisted
       }
-      return [...prev, { group_id: groupId, student_id: studentId }];
-    });
+    }
   };
 
-  const unenrollStudentFromGroup = (groupId: string, studentId: string) => {
-    setEnrollments(prev => prev.filter(e => !(e.group_id === groupId && e.student_id === studentId)));
+  const unenrollStudentFromGroup = async (groupId: string, studentId: string) => {
+    setEnrollments(prev => prev.filter(r => !(r.group_id === groupId && r.student_id === studentId)));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('group_students').delete()
+          .eq('group_id', groupId).eq('student_id', studentId);
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  const createGroup = (groupData: Omit<Group, 'id' | 'created_at' | 'student_count'>) => {
+  const createGroup = async (groupData: Omit<Group, 'id' | 'created_at' | 'student_count'>) => {
     const course = courses.find(c => c.id === groupData.course_id);
-    const teacher = availableDemoUsers.find(u => u.id === groupData.teacher_id);
-
+    const teacher = accountUsers.find(u => u.id === groupData.teacher_id);
     const newGroup: Group = {
       ...groupData,
       id: `group-${Date.now()}`,
       course_name: course?.name,
       teacher_name: teacher?.full_name,
-      created_at: new Date().toISOString(),
-      student_count: 0
+      student_count: 0,
+      created_at: new Date().toISOString()
     };
+
     setGroups(prev => [...prev, newGroup]);
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('groups').insert({
+          course_id: groupData.course_id,
+          teacher_id: groupData.teacher_id || null,
+          assistant_ids: groupData.assistant_ids || [],
+          name: groupData.name,
+          schedule: groupData.schedule,
+          schedule_days: groupData.schedule_days,
+          schedule_start_time: groupData.schedule_start_time,
+          schedule_end_time: groupData.schedule_end_time
+        });
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  const assignTeacherToGroup = (groupId: string, teacherId: string) => {
-    const teacher = availableDemoUsers.find(u => u.id === teacherId);
-    setGroups(prev =>
-      prev.map(g => {
-        if (g.id === groupId) {
-          return {
-            ...g,
-            teacher_id: teacherId,
-            teacher_name: teacher?.full_name || g.teacher_name
-          };
-        }
-        return g;
-      })
-    );
+  const assignTeacherToGroup = async (groupId: string, teacherId: string) => {
+    const teacher = accountUsers.find(u => u.id === teacherId);
+    setGroups(prev => prev.map(g => g.id === groupId
+      ? { ...g, teacher_id: teacherId, teacher_name: teacher?.full_name }
+      : g));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.from('groups').update({ teacher_id: teacherId || null }).eq('id', groupId);
+      } catch {
+        // local update persisted
+      }
+    }
   };
 
-  // Leaderboard & Tokens (Exclusive to English Course)
+  const assignAssistantToGroup = async (groupId: string, assistantId: string, enabled: boolean) => {
+    setGroups(prev => prev.map(item => {
+      if (item.id !== groupId) return item;
+      const current = item.assistant_ids || [];
+      const next = enabled
+        ? [...new Set([...current, assistantId])]
+        : current.filter(id => id !== assistantId);
+      return { ...item, assistant_ids: next };
+    }));
+
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        const { data: group } = await supabase.from('groups')
+          .select('assistant_ids').eq('id', groupId).single();
+        const current = (group?.assistant_ids || []) as string[];
+        const next = enabled
+          ? [...new Set([...current, assistantId])]
+          : current.filter(id => id !== assistantId);
+        await supabase.from('groups').update({ assistant_ids: next }).eq('id', groupId);
+      } catch {
+        // local update persisted
+      }
+    }
+  };
+
+  // Leaderboard & Tokens
   const getLeaderboard = (groupId?: string): LeaderboardEntry[] => {
-    // English group students
     let targetStudents: UserProfile[] = [];
 
     if (groupId) {
       const studentIds = enrollments.filter(e => e.group_id === groupId).map(e => e.student_id);
-      targetStudents = availableDemoUsers.filter(u => u.role === 'student' && studentIds.includes(u.id));
+      targetStudents = accountUsers.filter(u => u.role === 'student' && studentIds.includes(u.id));
     } else {
-      // Center-wide: all students enrolled in at least one English group
       const englishGroupIds = groups
         .filter(g => g.course_name === 'English' || g.course_id === 'course-1')
         .map(g => g.id);
       const studentIds = enrollments
         .filter(e => englishGroupIds.includes(e.group_id))
         .map(e => e.student_id);
-      targetStudents = availableDemoUsers.filter(u => u.role === 'student' && (studentIds.includes(u.id) || studentTokens[u.id] > 0));
+      targetStudents = accountUsers.filter(u => u.role === 'student' && (studentIds.includes(u.id) || (studentTokens[u.id] || 0) > 0));
     }
 
     const entries: LeaderboardEntry[] = targetStudents.map(student => {
@@ -472,10 +745,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     });
 
-    // Sort by total_tokens descending
     entries.sort((a, b) => b.total_tokens - a.total_tokens);
 
-    // Assign rank numbers (1, 2, 3...)
     return entries.map((entry, idx) => ({
       ...entry,
       rank: idx + 1
@@ -487,41 +758,55 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <DataContext.Provider
-      value={{
-        courses,
-        groups,
-        enrollments,
-        attendance,
-        payments,
-        news,
-        resources,
-        quizzes,
-        submissions,
-        studentTokens,
-        allUsers: availableDemoUsers,
-        markAttendance,
-        getStudentAttendanceStats,
-        updatePaymentStatus,
-        createPayment,
-        addNews,
-        editNews,
-        deleteNews,
-        addResource,
-        deleteResource,
-        addQuiz,
-        deleteQuiz,
-        submitQuiz,
-        enrollStudentInGroup,
-        unenrollStudentFromGroup,
-        createGroup,
-        assignTeacherToGroup,
-        getLeaderboard,
-        getStudentTokenBalance
-      }}
-    >
-      {children}
-    </DataContext.Provider>
+    <>
+      {dataError && (
+        <div role="alert" className="fixed bottom-4 right-4 z-[100] max-w-lg rounded-xl border border-rose-500/30 bg-slate-950/95 p-4 text-xs text-rose-200 shadow-2xl">
+          {dataError}
+          <button type="button" onClick={() => setDataError(null)} className="ml-3 font-bold text-rose-300 underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+      <DataContext.Provider
+        value={{
+          courses,
+          groups,
+          enrollments,
+          attendance,
+          payments,
+          news,
+          resources,
+          quizzes,
+          submissions,
+          studentTokens,
+          dataError,
+          attendanceLoading,
+          allUsers: accountUsers,
+          markAttendance,
+          updateAttendanceRecord,
+          getStudentAttendanceStats,
+          updatePaymentStatus,
+          createPayment,
+          addNews,
+          editNews,
+          deleteNews,
+          addResource,
+          deleteResource,
+          addQuiz,
+          deleteQuiz,
+          submitQuiz,
+          enrollStudentInGroup,
+          unenrollStudentFromGroup,
+          createGroup,
+          assignTeacherToGroup,
+          assignAssistantToGroup,
+          getLeaderboard,
+          getStudentTokenBalance
+        }}
+      >
+        {children}
+      </DataContext.Provider>
+    </>
   );
 };
 

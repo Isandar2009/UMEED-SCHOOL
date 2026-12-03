@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Database, Check, Copy, ExternalLink, Key, RefreshCw, X } from 'lucide-react';
+import { Database, Check, Copy, ExternalLink, Key, X } from 'lucide-react';
 import { getStoredSupabaseConfig, saveStoredSupabaseConfig, isSupabaseConfigured } from '../../lib/supabase';
+import { useLanguage } from '../../context/LanguageContext';
 
 interface SupabaseModalProps {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface SupabaseModalProps {
 }
 
 export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose }) => {
+  const { t } = useLanguage();
   const currentConfig = getStoredSupabaseConfig();
   const [url, setUrl] = useState(currentConfig.url);
   const [anonKey, setAnonKey] = useState(currentConfig.anonKey);
@@ -24,16 +26,6 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
     setTimeout(() => {
       window.location.reload();
     }, 800);
-  };
-
-  const handleResetToDemo = () => {
-    saveStoredSupabaseConfig({ url: '', anonKey: '' });
-    setUrl('');
-    setAnonKey('');
-    setSavedSuccess(true);
-    setTimeout(() => {
-      window.location.reload();
-    }, 500);
   };
 
   const copySqlToClipboard = async () => {
@@ -65,7 +57,7 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
             </div>
             <div>
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                Supabase Backend & Database
+                {t('supabase_backend_database')}
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                     isSupabaseConfigured()
@@ -73,11 +65,11 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
                       : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                   }`}
                 >
-                  {isSupabaseConfigured() ? 'Connected' : 'Interactive Demo Mode'}
+                  {isSupabaseConfigured() ? t('connected_status') : t('not_connected')}
                 </span>
               </h3>
               <p className="text-xs text-slate-400">
-                Manage backend connection credentials & SQL migrations
+                {t('backend_credentials_description')}
               </p>
             </div>
           </div>
@@ -99,7 +91,7 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            Connection Settings
+            {t('connection_settings')}
           </button>
           <button
             onClick={() => setActiveTab('sql')}
@@ -109,7 +101,7 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            SQL Migration Script
+            {t('sql_migration_script')}
           </button>
         </div>
 
@@ -117,14 +109,12 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
         {activeTab === 'config' ? (
           <form onSubmit={handleSave} className="space-y-4 overflow-y-auto pr-1">
             <div className="p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/60 text-xs text-slate-300 leading-relaxed">
-              💡 <strong>Instant Testing Ready:</strong> You can test all features (Quizzes, English Tokens, Role redirects, Admin controls, Attendance, Payments) right now in{' '}
-              <span className="text-indigo-400 font-semibold">Interactive Demo Mode</span>.
-              To connect to your live Supabase project, paste your project credentials below and run the SQL migration script in your Supabase SQL Editor.
+              {t('connect_supabase_instructions')}
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1">
-                Project URL (VITE_SUPABASE_URL)
+                {t('project_url')} (VITE_SUPABASE_URL)
               </label>
               <input
                 type="text"
@@ -150,24 +140,16 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
 
             {savedSuccess && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2">
-                <Check className="w-4 h-4" /> Credentials saved! Refreshing...
+                <Check className="w-4 h-4" /> {t('credentials_saved_refreshing')}
               </div>
             )}
 
             <div className="pt-2 flex items-center justify-between">
               <button
-                type="button"
-                onClick={handleResetToDemo}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors flex items-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Revert to Demo Mode
-              </button>
-
-              <button
                 type="submit"
                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors flex items-center gap-2 shadow-lg shadow-indigo-600/20"
               >
-                <Key className="w-3.5 h-3.5" /> Save & Connect
+                <Key className="w-3.5 h-3.5" /> {t('save_connect')}
               </button>
             </div>
           </form>
@@ -175,14 +157,14 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
           <div className="flex-1 overflow-y-auto space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs text-slate-400">
-                Execute this in your Supabase Project &gt; SQL Editor:
+                {t('execute_sql_in_supabase')}
               </span>
               <button
                 onClick={copySqlToClipboard}
                 className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
               >
                 {copiedSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedSql ? 'Copied SQL!' : 'Copy Entire SQL Migration'}
+                {copiedSql ? t('copied_sql') : t('copy_sql_migration')}
               </button>
             </div>
             <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 text-xs font-mono text-slate-300 max-h-60 overflow-y-auto">
@@ -201,7 +183,7 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ isOpen, onClose })
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
             >
-              Open Supabase Dashboard <ExternalLink className="w-3.5 h-3.5" />
+              {t('open_supabase_dashboard')} <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
         )}

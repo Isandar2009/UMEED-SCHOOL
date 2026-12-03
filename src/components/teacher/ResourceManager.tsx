@@ -1,51 +1,129 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   FileText,
   Video,
   Plus,
   Trash2,
-  ExternalLink,
   Check,
   X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { ResourceType } from '../../types';
+import { useLanguage } from '../../context/LanguageContext';
+import { ResourceItem, ResourceType } from '../../types';
+import { ResourceAccess } from '../common/ResourceAccess';
+import { deleteResourceFile, uploadResourceFile } from '../../lib/resourceFiles';
+import { getAccessibleGroupIds } from '../../lib/roles';
+import { formatDate } from '../../lib/date';
 
 export const ResourceManager: React.FC = () => {
   const { currentUser } = useAuth();
-  const { groups, resources, addResource, deleteResource } = useData();
+  const { groups, resources, allUsers, addResource, deleteResource } = useData();
+  const { t, language } = useLanguage();
+  const accessibleGroupIds = getAccessibleGroupIds(currentUser, groups);
 
-  const myGroups = groups.filter(g => g.teacher_id === currentUser?.id);
+  const myGroups = groups.filter(g => accessibleGroupIds.includes(g.id));
   const myGroupIds = myGroups.map(g => g.id);
 
   const [selectedGroupId, setSelectedGroupId] = useState<string>(myGroups[0]?.id || '');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [resType, setResType] = useState<ResourceType>('pdf');
+  const [sourceType, setSourceType] = useState<'file' | 'link'>('file');
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [desc, setDesc] = useState('');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
-  const handleAdd = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (myGroupIds.length && !myGroupIds.includes(selectedGroupId)) {
+      setSelectedGroupId(myGroupIds[0]);
+    }
+  }, [myGroupIds, selectedGroupId]);
+
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !url || !selectedGroupId) return;
+    if (!title.trim() || !selectedGroupId || (sourceType === 'file' ? !file : !url.trim())) return;
 
-    addResource({
-      group_id: selectedGroupId,
-      title,
-      type: resType,
-      file_or_url: url,
-      description: desc
-    });
+    setErrorMsg(null);
+    setIsUploading(true);
+    let uploadedFileReference: string | null = null;
+    try {
+      let fileOrUrl = url.trim();
+      if (sourceType === 'file' && file) {
+        const extension = file.name.split('.').pop()?.toLowerCase();
+        const supportedVideoExtensions = ['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogg'];
+        const supportedVideoTypes = [
+          'video/mp4',
+          'video/webm',
+          'video/quicktime',
+          'video/x-matroska',
+          'video/ogg'
+        ];
+        const isValidFile = resType === 'pdf'
+          ? file.type === 'application/pdf' || extension === 'pdf'
+          : supportedVideoTypes.includes(file.type) || supportedVideoExtensions.includes(extension || '');
+        if (!isValidFile) {
+          throw new Error(t(resType === 'pdf' ? 'choose_pdf_file' : 'choose_video_file'));
+        }
+        fileOrUrl = await uploadResourceFile(file, selectedGroupId);
+        uploadedFileReference = fileOrUrl;
+      }
 
-    setSuccessMsg(`Resource "${title}" published!`);
+      await addResource({
+        group_id: selectedGroupId,
+        title: title.trim(),
+        type: resType,
+        file_or_url: fileOrUrl,
+        description: desc.trim()
+      });
+
+      setSuccessMsg(t('resource_published', { title: title.trim() }));
+      setIsModalOpen(false);
+      setTitle('');
+      setUrl('');
+      setFile(null);
+      setDesc('');
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : t('resource_publish_failed');
+      if (uploadedFileReference) {
+        try {
+          await deleteResourceFile(uploadedFileReference);
+        } catch (cleanupError) {
+          console.error('Could not clean up uploaded file after publication failed:', cleanupError);
+          setErrorMsg(`${message} Uploaded file cleanup also failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+          return;
+        }
+      }
+      setErrorMsg(message);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleDelete = async (resource: ResourceItem) => {
+    setErrorMsg(null);
+    try {
+      await deleteResource(resource.id);
+      try {
+        await deleteResourceFile(resource.file_or_url);
+      } catch (cleanupError) {
+        throw new Error(`Lesson was removed, but its uploaded file could not be deleted: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : t('resource_delete_failed'));
+    }
+  };
+
+  const closeModal = () => {
+    if (isUploading) return;
     setIsModalOpen(false);
-    setTitle('');
-    setUrl('');
-    setDesc('');
-    setTimeout(() => setSuccessMsg(null), 3000);
+    setErrorMsg(null);
+    setFile(null);
   };
 
   const groupResources = resources.filter(r => r.group_id === selectedGroupId);
@@ -57,10 +135,10 @@ export const ResourceManager: React.FC = () => {
         <div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
             <BookOpen className="w-6 h-6 text-indigo-400" />
-            Course Materials &amp; Video Lessons
+            {t('course_materials_video_lessons')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Provide textbooks, grammar PDFs, and embedded video lectures to your assigned groups
+            {t('resource_manager_description')}
           </p>
         </div>
 
@@ -69,7 +147,7 @@ export const ResourceManager: React.FC = () => {
           className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-lg shadow-indigo-600/30 flex items-center gap-2 transition-colors self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
-          Add Resource
+          {t('add_resource')}
         </button>
       </div>
 
@@ -79,11 +157,16 @@ export const ResourceManager: React.FC = () => {
           <span>{successMsg}</span>
         </div>
       )}
+      {errorMsg && !isModalOpen && (
+        <div role="alert" className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Select Group */}
       <div className="glass-panel p-4 rounded-2xl border border-slate-800 flex items-center justify-between">
         <label className="text-xs font-semibold text-slate-300">
-          Viewing Resources for Group:
+          {t('viewing_resources_group')}
         </label>
         <select
           value={selectedGroupId}
@@ -102,7 +185,7 @@ export const ResourceManager: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {groupResources.length === 0 ? (
           <div className="glass-panel p-8 rounded-2xl border border-slate-800 text-center col-span-2 text-slate-400 text-xs">
-            No resources published for this group yet. Click "Add Resource" to upload PDFs or video lessons.
+            {t('no_resources_in_group')}
           </div>
         ) : (
           groupResources.map(res => (
@@ -124,13 +207,13 @@ export const ResourceManager: React.FC = () => {
                     ) : (
                       <Video className="w-3.5 h-3.5" />
                     )}
-                    {res.type === 'pdf' ? 'PDF Material' : 'Video Lesson'}
+                    {res.type === 'pdf' ? t('pdf_material') : t('video_lesson')}
                   </span>
 
                   <button
-                    onClick={() => deleteResource(res.id)}
+                    onClick={() => void handleDelete(res)}
                     className="text-slate-500 hover:text-rose-400 p-1"
-                    title="Delete resource"
+                    title={t('delete_resource')}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -144,31 +227,13 @@ export const ResourceManager: React.FC = () => {
                 )}
 
                 {/* Video preview embed if video */}
-                {res.type === 'video' && res.file_or_url.includes('youtube') && (
-                  <div className="mt-3 aspect-video rounded-xl overflow-hidden bg-slate-900 border border-slate-800">
-                    <iframe
-                      src={res.file_or_url}
-                      title={res.title}
-                      className="w-full h-full"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  </div>
-                )}
+                <ResourceAccess resource={res} />
               </div>
 
               <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
                 <span className="text-slate-500">
-                  {new Date(res.created_at).toLocaleDateString()}
+                {formatDate(new Date(res.created_at), 'short', language)}
                 </span>
-                <a
-                  href={res.file_or_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 font-semibold"
-                >
-                  Open / View <ExternalLink className="w-3 h-3" />
-                </a>
               </div>
             </div>
           ))
@@ -182,9 +247,9 @@ export const ResourceManager: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-indigo-400" />
-                Add Group Material or Lecture
+                {t('add_group_material_lecture')}
               </h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">
+              <button onClick={closeModal} className="text-slate-400 hover:text-white" disabled={isUploading}>
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -192,42 +257,48 @@ export const ResourceManager: React.FC = () => {
             <form onSubmit={handleAdd} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Resource Type
+                  {t('resource_type')}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setResType('pdf')}
+                    onClick={() => {
+                      setResType('pdf');
+                      setFile(null);
+                    }}
                     className={`p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
                       resType === 'pdf'
                         ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
                         : 'bg-slate-900 border border-slate-800 text-slate-400'
                     }`}
                   >
-                    <FileText className="w-4 h-4" /> PDF Document
+                    <FileText className="w-4 h-4" /> {t('pdf_document')}
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setResType('video')}
+                    onClick={() => {
+                      setResType('video');
+                      setFile(null);
+                    }}
                     className={`p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
                       resType === 'video'
                         ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
                         : 'bg-slate-900 border border-slate-800 text-slate-400'
                     }`}
                   >
-                    <Video className="w-4 h-4" /> Video Lecture
+                    <Video className="w-4 h-4" /> {t('video_lecture')}
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Title
+                  {t('title_label')}
                 </label>
                 <input
                   type="text"
-                  placeholder={resType === 'pdf' ? 'e.g. Oxford C1 Grammar Handbook' : 'e.g. Speaking Section Band 8 Masterclass'}
+                  placeholder={t(resType === 'pdf' ? 'resource_pdf_title_placeholder' : 'resource_video_title_placeholder')}
                   value={title}
                   onChange={e => setTitle(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500"
@@ -236,26 +307,61 @@ export const ResourceManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  {resType === 'pdf' ? 'PDF File Link / Storage URL' : 'Embedded Video URL (YouTube / Vimeo)'}
-                </label>
-                <input
-                  type="text"
-                  placeholder={resType === 'pdf' ? 'https://.../document.pdf' : 'https://www.youtube.com/embed/...'}
-                  value={url}
-                  onChange={e => setUrl(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500"
-                  required
-                />
+                <label className="block text-xs font-semibold text-slate-300 mb-1">{t('choose_source')}</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSourceType('file')}
+                    className={`p-2 rounded-xl text-xs font-semibold ${sourceType === 'file' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30' : 'bg-slate-900 border border-slate-800 text-slate-400'}`}
+                  >
+                    {t('upload_from_computer')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSourceType('link')}
+                    className={`p-2 rounded-xl text-xs font-semibold ${sourceType === 'link' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30' : 'bg-slate-900 border border-slate-800 text-slate-400'}`}
+                  >
+                    {t('use_link')}
+                  </button>
+                </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Brief Description
+                  {sourceType === 'file'
+                    ? resType === 'pdf' ? t('pdf_file_limit') : t('video_file_limit')
+                    : resType === 'pdf' ? t('pdf_file_url') : t('video_url_supported')}
+                </label>
+                {sourceType === 'file' ? (
+                  <>
+                    <input
+                      type="file"
+                      accept={resType === 'pdf' ? 'application/pdf,.pdf' : 'video/*,.mkv'}
+                      onChange={e => setFile(e.target.files?.[0] || null)}
+                      className="w-full text-xs text-slate-300 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white"
+                      required
+                    />
+                    {file && <p className="mt-1 text-[11px] text-slate-400">{file.name} · {(file.size / (1024 * 1024)).toFixed(1)} MB</p>}
+                  </>
+                ) : (
+                  <input
+                    type="url"
+                    placeholder={resType === 'pdf' ? 'https://.../document.pdf' : 'https://www.youtube.com/embed/...'}
+                    value={url}
+                    onChange={e => setUrl(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500"
+                    required
+                  />
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  {t('brief_description')}
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="Notes for students regarding this lesson..."
+                  placeholder={t('resource_lesson_notes')}
                   value={desc}
                   onChange={e => setDesc(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500"
@@ -265,18 +371,23 @@ export const ResourceManager: React.FC = () => {
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeModal}
+                  disabled={isUploading}
                   className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white"
                 >
-                  Cancel
+                  {t('cancel_action')}
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-lg shadow-indigo-600/30"
+                  disabled={isUploading}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-xs font-semibold text-white shadow-lg shadow-indigo-600/30"
                 >
-                  Publish Material
+                  {isUploading ? t('uploading') : t('publish_material')}
                 </button>
               </div>
+              {errorMsg && (
+                <p role="alert" className="text-xs text-rose-400">{errorMsg}</p>
+              )}
             </form>
           </div>
         </div>

@@ -36,7 +36,9 @@ export const QuizPlayerModal: React.FC<QuizPlayerModalProps> = ({
     score: number;
     tokensEarned: number;
     passed: boolean;
+    correctAnswers: Record<string, string>;
   } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -51,26 +53,31 @@ export const QuizPlayerModal: React.FC<QuizPlayerModalProps> = ({
     }));
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!currentUser) return;
-    const res = submitQuiz(quiz.id, currentUser.id, answers);
-    setResult(res);
+    setError(null);
+    try {
+      setResult(await submitQuiz(quiz.id, answers));
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Could not submit quiz.');
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
-      <div className="glass-panel w-full max-w-xl rounded-3xl border border-slate-700 p-6 sm:p-8 shadow-2xl relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+      <div className="glass-panel w-full max-w-xl rounded-2xl sm:rounded-3xl border border-slate-700 p-4 sm:p-8 shadow-2xl relative max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase tracking-wider">
-                English Quiz Challenge
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase tracking-wider">
+                {language === 'uz' ? 'Ingliz Tili Test Sinovi' : 'English Quiz Challenge'}
               </span>
               <span className="text-xs font-semibold text-amber-300 flex items-center gap-1">
-                <Coins className="w-3.5 h-3.5" /> {quiz.token_reward} Tokens
+                <Coins className="w-3.5 h-3.5 text-amber-400" /> {quiz.token_reward} {t('tokens_unit')}
               </span>
             </div>
+            {error && <div role="alert" className="mt-4 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3 text-xs text-rose-300">{error}</div>}
             <h3 className="text-base font-bold text-white mt-1 leading-snug">
               {quiz.title}
             </h3>
@@ -78,7 +85,7 @@ export const QuizPlayerModal: React.FC<QuizPlayerModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800"
+            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -171,7 +178,7 @@ export const QuizPlayerModal: React.FC<QuizPlayerModalProps> = ({
               {isLastQuestion ? (
                 <button
                   type="button"
-                  onClick={handleSubmit}
+                  onClick={() => void handleSubmit()}
                   className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-bold text-xs shadow-lg shadow-amber-500/30 flex items-center gap-1.5 transition-all"
                 >
                   <CheckCircle2 className="w-4 h-4" /> {t('submit_quiz_now')}
@@ -190,7 +197,11 @@ export const QuizPlayerModal: React.FC<QuizPlayerModalProps> = ({
         ) : (
           /* Automated Grading Results Display */
           <div className="mt-6 text-center space-y-5 animate-fadeIn">
-            <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center shadow-xl border ${result.passed ? 'bg-amber-500/20 text-amber-400 border-amber-500/30' : 'bg-rose-500/20 text-rose-400 border-rose-500/30'}">
+            <div className={`w-16 h-16 mx-auto rounded-2xl flex items-center justify-center shadow-xl border ${
+              result.passed
+                ? 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                : 'bg-rose-500/20 text-rose-400 border-rose-500/30'
+            }`}>
               {result.passed ? (
                 <Award className="w-10 h-10 animate-bounce" />
               ) : (
@@ -236,7 +247,8 @@ export const QuizPlayerModal: React.FC<QuizPlayerModalProps> = ({
               </p>
               {questions.map((q, idx) => {
                 const userAns = (answers[q.id] || '').trim().toLowerCase();
-                const correctAns = q.correct_answer.trim().toLowerCase();
+                const correctAnswer = result.correctAnswers[q.id] || '';
+                const correctAns = correctAnswer.trim().toLowerCase();
                 const isCorrect = userAns === correctAns;
 
                 return (
@@ -263,7 +275,7 @@ export const QuizPlayerModal: React.FC<QuizPlayerModalProps> = ({
                       <span className="font-mono text-white">{answers[q.id] || '(Boʻsh)'}</span>
                       {!isCorrect && (
                         <> • {t('correct_answer_label')}{' '}
-                          <span className="font-mono text-emerald-400">{q.correct_answer}</span>
+                          <span className="font-mono text-emerald-400">{correctAnswer}</span>
                         </>
                       )}
                     </p>

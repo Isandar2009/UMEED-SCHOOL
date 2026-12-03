@@ -7,15 +7,19 @@ import { DataProvider } from './context/DataContext';
 // Auth Components
 import { Login } from './components/auth/Login';
 import { Signup } from './components/auth/Signup';
+import { AcceptInvite } from './components/auth/AcceptInvite';
+import { ResetPassword } from './components/auth/ResetPassword';
+import { AccountSettings } from './components/common/AccountSettings';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 
 // Admin Components
 import { AdminLayout } from './components/admin/AdminLayout';
 import { AdminOverview } from './components/admin/AdminOverview';
-import { UserManagement } from './components/admin/UserManagement';
+import { AccountManagement } from './components/admin/AccountManagement';
 import { GroupManagement } from './components/admin/GroupManagement';
 import { PaymentTracker } from './components/admin/PaymentTracker';
 import { NewsManager } from './components/admin/NewsManager';
+import { ManagerAttendance } from './components/admin/ManagerAttendance';
 
 // Teacher Components
 import { TeacherLayout } from './components/teacher/TeacherLayout';
@@ -49,7 +53,7 @@ const RootRedirect: React.FC = () => {
   }
 
   if (role === 'admin') return <Navigate to="/admin/dashboard" replace />;
-  if (role === 'teacher') return <Navigate to="/teacher/dashboard" replace />;
+  if (role === 'teacher' || role === 'teacher_assistant') return <Navigate to="/teacher/dashboard" replace />;
   return <Navigate to="/student/dashboard" replace />;
 };
 
@@ -63,6 +67,8 @@ export function App() {
             {/* Public Routes */}
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/accept-invite" element={<AcceptInvite />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/" element={<RootRedirect />} />
 
             {/* Admin Routes */}
@@ -70,18 +76,21 @@ export function App() {
               <Route path="/admin" element={<AdminLayout />}>
                 <Route index element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="dashboard" element={<AdminOverview />} />
-                <Route path="users" element={<UserManagement />} />
+                <Route path="settings" element={<AccountSettings />} />
+                <Route path="users" element={<AccountManagement />} />
                 <Route path="groups" element={<GroupManagement />} />
+                <Route path="attendance" element={<ManagerAttendance />} />
                 <Route path="payments" element={<PaymentTracker />} />
                 <Route path="news" element={<NewsManager />} />
               </Route>
             </Route>
 
             {/* Teacher Routes */}
-            <Route element={<ProtectedRoute allowedRoles={['teacher']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['teacher', 'teacher_assistant']} />}>
               <Route path="/teacher" element={<TeacherLayout />}>
                 <Route index element={<Navigate to="/teacher/dashboard" replace />} />
                 <Route path="dashboard" element={<TeacherDashboard />} />
+                <Route path="settings" element={<AccountSettings />} />
                 <Route path="attendance" element={<AttendanceTracker />} />
                 <Route path="quizzes" element={<QuizEngine />} />
                 <Route path="resources" element={<ResourceManager />} />
@@ -93,6 +102,7 @@ export function App() {
               <Route path="/student" element={<StudentLayout />}>
                 <Route index element={<Navigate to="/student/dashboard" replace />} />
                 <Route path="dashboard" element={<StudentDashboard />} />
+                <Route path="settings" element={<AccountSettings />} />
                 <Route path="quizzes" element={<QuizCenter />} />
                 <Route path="rankings" element={<LeaderboardView />} />
                 <Route path="resources" element={<DigitalLibrary />} />

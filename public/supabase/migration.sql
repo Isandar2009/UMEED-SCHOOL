@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- 2. CUSTOM ENUM TYPES
 DO $$ BEGIN
-    CREATE TYPE user_role AS ENUM ('admin', 'teacher', 'student');
+    CREATE TYPE user_role AS ENUM ('admin', 'teacher_assistant', 'teacher', 'student');
 EXCEPTION
     WHEN duplicate_object THEN null;
 END $$;
@@ -46,8 +46,13 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     email TEXT NOT NULL UNIQUE,
     role user_role NOT NULL DEFAULT 'student',
     avatar_url TEXT,
+    assigned_teacher_id UUID REFERENCES public.profiles(id) ON DELETE RESTRICT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true,
+    ADD COLUMN IF NOT EXISTS assigned_teacher_id UUID REFERENCES public.profiles(id) ON DELETE RESTRICT;
 
 -- Table 2: courses (Strictly 4 courses)
 CREATE TABLE IF NOT EXISTS public.courses (
@@ -160,20 +165,40 @@ RETURNS TRIGGER AS $$
 DECLARE
     assigned_role user_role := 'student';
     full_name_val TEXT;
+    assigned_teacher_val UUID;
 BEGIN
-    IF (NEW.raw_user_meta_data->>'role') IS NOT NULL THEN
-        assigned_role := (NEW.raw_user_meta_data->>'role')::user_role;
+    IF NEW.invited_at IS NULL THEN
+        RAISE EXCEPTION 'Accounts must be invited by a manager.';
     END IF;
+
+    IF NEW.raw_user_meta_data->>'role' IS NULL
+       OR NEW.raw_user_meta_data->>'role' NOT IN ('admin', 'teacher_assistant', 'teacher', 'student') THEN
+        RAISE EXCEPTION 'A valid role must be assigned by a manager invitation.';
+    END IF;
+    assigned_role := (NEW.raw_user_meta_data->>'role')::user_role;
 
     full_name_val := COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1));
 
-    INSERT INTO public.profiles (id, full_name, email, role, avatar_url)
+    IF NEW.invited_at IS NOT NULL
+       AND assigned_role = 'admin'
+       AND NEW.raw_user_meta_data->>'assigned_teacher_id' IS NOT NULL THEN
+        SELECT id INTO assigned_teacher_val
+        FROM public.profiles
+        WHERE id = (NEW.raw_user_meta_data->>'assigned_teacher_id')::UUID
+          AND role = 'teacher';
+        IF assigned_teacher_val IS NULL THEN
+            RAISE EXCEPTION 'The assigned administrator teacher does not exist.';
+        END IF;
+    END IF;
+
+    INSERT INTO public.profiles (id, full_name, email, role, avatar_url, assigned_teacher_id)
     VALUES (
         NEW.id,
         full_name_val,
         NEW.email,
         assigned_role,
-        COALESCE(NEW.raw_user_meta_data->>'avatar_url', 'https://api.dicebear.com/7.x/avataaars/svg?seed=' || encode(digest(NEW.email, 'sha1'), 'hex'))
+        COALESCE(NEW.raw_user_meta_data->>'avatar_url', '/avatars/profile.png'),
+        assigned_teacher_val
     )
     ON CONFLICT (id) DO UPDATE
     SET full_name = EXCLUDED.full_name,
@@ -233,7 +258,42 @@ ALTER TABLE public.student_tokens ENABLE ROW LEVEL SECURITY;
 -- Helper security functions
 CREATE OR REPLACE FUNCTION public.current_user_role()
 RETURNS user_role AS $$
-    SELECT role FROM public.profiles WHERE id = auth.uid();
+    SELECT role FROM public.profiles WHERE id = auth.uid() AND is_active = true;
+$$ LANGUAGE sql STABLE SECURITY DEFINER;
+
+CREATE OR REPLACE FUNCTION public.current_user_is_manager()
+RETURNS BOOLEAN AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.profiles
+        WHERE id = auth.uid()
+          AND role = 'admin'
+          AND assigned_teacher_id IS NULL
+          AND is_active = true
+    );
+$$ LANGUAGE sql STABLE SECURITY DEFINER;
+
+CREATE OR REPLACE FUNCTION public.current_teacher_id()
+RETURNS UUID AS $$
+    SELECT CASE
+        WHEN p.role = 'teacher' THEN p.id
+        WHEN p.role = 'admin' AND EXISTS (
+            SELECT 1
+            FROM public.profiles assigned_teacher
+            WHERE assigned_teacher.id = p.assigned_teacher_id
+              AND assigned_teacher.role = 'teacher'
+              AND assigned_teacher.is_active = true
+        ) THEN p.assigned_teacher_id
+        ELSE NULL
+    END
+    FROM public.profiles p
+    WHERE p.id = auth.uid() AND p.is_active = true;
+$$ LANGUAGE sql STABLE SECURITY DEFINER;
+
+CREATE OR REPLACE FUNCTION public.current_user_assigned_teacher_id()
+RETURNS UUID AS $$
+    SELECT assigned_teacher_id
+    FROM public.profiles
+    WHERE id = auth.uid() AND is_active = true;
 $$ LANGUAGE sql STABLE SECURITY DEFINER;
 
 -- Profiles Policies
@@ -246,12 +306,17 @@ CREATE POLICY "Users can update their own profile"
     ON public.profiles FOR UPDATE
     TO authenticated
     USING (id = auth.uid())
-    WITH CHECK (id = auth.uid());
+    WITH CHECK (
+        id = auth.uid()
+        AND role = public.current_user_role()
+        AND is_active = true
+        AND assigned_teacher_id IS NOT DISTINCT FROM public.current_user_assigned_teacher_id()
+    );
 
 CREATE POLICY "Admins have full access to profiles"
     ON public.profiles FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 -- Courses Policies
 CREATE POLICY "Anyone authenticated can view courses"
@@ -262,18 +327,18 @@ CREATE POLICY "Anyone authenticated can view courses"
 CREATE POLICY "Admins can manage courses"
     ON public.courses FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 -- Groups Policies
 CREATE POLICY "Admins can manage all groups"
     ON public.groups FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 CREATE POLICY "Teachers can view and manage their assigned groups"
     ON public.groups FOR ALL
     TO authenticated
-    USING (teacher_id = auth.uid() OR public.current_user_role() = 'admin');
+    USING (teacher_id = public.current_teacher_id() OR public.current_user_is_manager());
 
 CREATE POLICY "Students can view groups they are enrolled in"
     ON public.groups FOR SELECT
@@ -286,14 +351,14 @@ CREATE POLICY "Students can view groups they are enrolled in"
 CREATE POLICY "Admins can manage group enrollments"
     ON public.group_students FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 CREATE POLICY "Teachers can view enrollments in their groups"
     ON public.group_students FOR SELECT
     TO authenticated
     USING (
-        group_id IN (SELECT id FROM public.groups WHERE teacher_id = auth.uid())
-        OR public.current_user_role() = 'admin'
+        group_id IN (SELECT id FROM public.groups WHERE teacher_id = public.current_teacher_id())
+        OR public.current_user_is_manager()
     );
 
 CREATE POLICY "Students can view their own enrollments"
@@ -305,13 +370,13 @@ CREATE POLICY "Students can view their own enrollments"
 CREATE POLICY "Admins can view and manage all attendance"
     ON public.attendance FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 CREATE POLICY "Teachers can manage attendance for their groups"
     ON public.attendance FOR ALL
     TO authenticated
     USING (
-        group_id IN (SELECT id FROM public.groups WHERE teacher_id = auth.uid())
+        group_id IN (SELECT id FROM public.groups WHERE teacher_id = public.current_teacher_id())
     );
 
 CREATE POLICY "Students can view their own attendance records"
@@ -323,7 +388,7 @@ CREATE POLICY "Students can view their own attendance records"
 CREATE POLICY "Admins have full access to payments"
     ON public.payments FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 CREATE POLICY "Students can view their own payments"
     ON public.payments FOR SELECT
@@ -339,19 +404,19 @@ CREATE POLICY "Everyone can read news"
 CREATE POLICY "Admins can manage news"
     ON public.news FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 -- Resources Policies
 CREATE POLICY "Admins can manage all resources"
     ON public.resources FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 CREATE POLICY "Teachers can manage resources for their groups"
     ON public.resources FOR ALL
     TO authenticated
     USING (
-        group_id IN (SELECT id FROM public.groups WHERE teacher_id = auth.uid())
+        group_id IN (SELECT id FROM public.groups WHERE teacher_id = public.current_teacher_id())
     );
 
 CREATE POLICY "Students can view resources of their enrolled groups"
@@ -365,13 +430,13 @@ CREATE POLICY "Students can view resources of their enrolled groups"
 CREATE POLICY "Admins can manage all quizzes"
     ON public.quizzes FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 CREATE POLICY "Teachers can manage quizzes for their English groups"
     ON public.quizzes FOR ALL
     TO authenticated
     USING (
-        group_id IN (SELECT id FROM public.groups WHERE teacher_id = auth.uid())
+        group_id IN (SELECT id FROM public.groups WHERE teacher_id = public.current_teacher_id())
     );
 
 CREATE POLICY "Students can view quizzes for their enrolled groups"
@@ -385,7 +450,7 @@ CREATE POLICY "Students can view quizzes for their enrolled groups"
 CREATE POLICY "Admins can view all submissions"
     ON public.quiz_submissions FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 CREATE POLICY "Teachers can view submissions for their quizzes"
     ON public.quiz_submissions FOR SELECT
@@ -394,7 +459,7 @@ CREATE POLICY "Teachers can view submissions for their quizzes"
         quiz_id IN (
             SELECT q.id FROM public.quizzes q
             JOIN public.groups g ON q.group_id = g.id
-            WHERE g.teacher_id = auth.uid()
+            WHERE g.teacher_id = public.current_teacher_id()
         )
     );
 
@@ -413,7 +478,7 @@ CREATE POLICY "Anyone authenticated can view student tokens for rankings"
 CREATE POLICY "Admins can manage token balances"
     ON public.student_tokens FOR ALL
     TO authenticated
-    USING (public.current_user_role() = 'admin');
+    USING (public.current_user_is_manager());
 
 -- 6. DEFAULT SEED DATA (Strictly 4 Courses)
 INSERT INTO public.courses (name, description, icon) VALUES
@@ -422,3 +487,88 @@ INSERT INTO public.courses (name, description, icon) VALUES
 ('Mathematics', 'Rigorous mathematics from fundamentals to advanced problem solving and logic', 'Calculator'),
 ('Computer Literacy', 'Essential digital skills, programming basics, web development, and productivity tools', 'Laptop')
 ON CONFLICT (name) DO NOTHING;
+
+-- 7. PRIVATE STORAGE FOR TEACHER-UPLOADED COURSE MATERIALS
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+    'course-resources',
+    'course-resources',
+    false,
+    524288000,
+    ARRAY['application/pdf', 'video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska', 'video/ogg']
+)
+ON CONFLICT (id) DO UPDATE
+SET public = false,
+    file_size_limit = EXCLUDED.file_size_limit,
+    allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "Course members can read resource files" ON storage.objects;
+CREATE POLICY "Course members can read resource files"
+    ON storage.objects FOR SELECT
+    TO authenticated
+    USING (
+        bucket_id = 'course-resources'
+        AND (
+            public.current_user_is_manager()
+            OR split_part(name, '/', 1) IN (
+                SELECT id::text
+                FROM public.groups
+                WHERE teacher_id = public.current_teacher_id()
+                UNION
+                SELECT group_id::text
+                FROM public.group_students
+                WHERE student_id = auth.uid()
+            )
+        )
+    );
+
+DROP POLICY IF EXISTS "Teachers can upload course resource files" ON storage.objects;
+CREATE POLICY "Teachers can upload course resource files"
+    ON storage.objects FOR INSERT
+    TO authenticated
+    WITH CHECK (
+        bucket_id = 'course-resources'
+        AND (
+            public.current_user_is_manager()
+            OR split_part(name, '/', 1) IN (
+                SELECT id::text FROM public.groups WHERE teacher_id = public.current_teacher_id()
+            )
+        )
+    );
+
+DROP POLICY IF EXISTS "Teachers can update course resource files" ON storage.objects;
+CREATE POLICY "Teachers can update course resource files"
+    ON storage.objects FOR UPDATE
+    TO authenticated
+    USING (
+        bucket_id = 'course-resources'
+        AND (
+            public.current_user_is_manager()
+            OR split_part(name, '/', 1) IN (
+                SELECT id::text FROM public.groups WHERE teacher_id = public.current_teacher_id()
+            )
+        )
+    )
+    WITH CHECK (
+        bucket_id = 'course-resources'
+        AND (
+            public.current_user_is_manager()
+            OR split_part(name, '/', 1) IN (
+                SELECT id::text FROM public.groups WHERE teacher_id = public.current_teacher_id()
+            )
+        )
+    );
+
+DROP POLICY IF EXISTS "Teachers can delete course resource files" ON storage.objects;
+CREATE POLICY "Teachers can delete course resource files"
+    ON storage.objects FOR DELETE
+    TO authenticated
+    USING (
+        bucket_id = 'course-resources'
+        AND (
+            public.current_user_is_manager()
+            OR split_part(name, '/', 1) IN (
+                SELECT id::text FROM public.groups WHERE teacher_id = public.current_teacher_id()
+            )
+        )
+    );

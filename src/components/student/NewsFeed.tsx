@@ -10,6 +10,7 @@ import {
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { NewsItem } from '../../types';
+import { formatDate } from '../../lib/date';
 
 export const NewsFeed: React.FC = () => {
   const { news } = useData();
@@ -71,7 +72,7 @@ export const NewsFeed: React.FC = () => {
                   />
                   {item.is_pinned && (
                     <span className="absolute top-3 left-3 bg-indigo-600 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-md">
-                      <Pin className="w-3 h-3" /> Pinned
+                      <Pin className="w-3 h-3" /> {language === 'uz' ? 'Biriktirilgan' : 'Pinned'}
                     </span>
                   )}
                 </div>
@@ -80,7 +81,7 @@ export const NewsFeed: React.FC = () => {
               <div className="p-5">
                 <div className="flex items-center gap-2 text-[11px] text-slate-400 mb-2">
                   <Calendar className="w-3 h-3 text-slate-500" />
-                  <span>{new Date(item.created_at).toLocaleDateString()}</span>
+                  <span>{formatDate(new Date(item.created_at), 'short', language)}</span>
                   <span>•</span>
                   <span className="text-indigo-400 font-semibold">{item.author_name || 'Admin'}</span>
                 </div>
@@ -95,7 +96,7 @@ export const NewsFeed: React.FC = () => {
             </div>
 
             <div className="p-5 pt-0 border-t border-slate-800/80 flex items-center justify-between text-xs text-indigo-400 font-semibold mt-4">
-              <span>Read Full Article</span>
+              <span>{t('read_full_article')}</span>
               <ChevronRight className="w-4 h-4" />
             </div>
           </div>
@@ -109,7 +110,7 @@ export const NewsFeed: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <span className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5" />
-                {new Date(selectedArticle.created_at).toLocaleDateString()} • {selectedArticle.author_name}
+                {formatDate(new Date(selectedArticle.created_at), 'short', language)} • {selectedArticle.author_name}
               </span>
               <button
                 onClick={() => setSelectedArticle(null)}
@@ -138,9 +139,9 @@ export const NewsFeed: React.FC = () => {
             <div className="mt-6 pt-4 border-t border-slate-800 flex justify-end">
               <button
                 onClick={() => setSelectedArticle(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition-colors"
               >
-                Close
+                {language === 'uz' ? 'Yopish' : 'Close'}
               </button>
             </div>
           </div>

@@ -11,6 +11,7 @@ import {
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { getAvatarDisplayUrl } from '../../lib/avatars';
 
 interface LeaderboardViewProps {
   currentGroupId?: string;
@@ -134,10 +135,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
             <div className="flex flex-col items-center">
               <div className="relative mb-2">
                 <img
-                  src={
-                    leaderboardData[1].avatar_url ||
-                    `https://api.dicebear.com/7.x/avataaars/svg?seed=${leaderboardData[1].student_name}`
-                  }
+                  src={getAvatarDisplayUrl(leaderboardData[1].avatar_url)}
                   alt={leaderboardData[1].student_name}
                   className="w-16 h-16 rounded-full border-2 border-slate-300 object-cover"
                 />
@@ -150,20 +148,17 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
             </div>
             <div className="mt-3 py-1.5 px-3 rounded-full bg-slate-800 text-slate-200 font-bold text-xs flex items-center gap-1 border border-slate-700">
               <Coins className="w-3.5 h-3.5 text-amber-400" />
-              {leaderboardData[1].total_tokens} Tokens
+              {leaderboardData[1].total_tokens} {t('tokens_unit')}
             </div>
           </div>
 
           {/* Gold #1 */}
-          <div className="order-1 sm:order-2 glass-panel p-6 rounded-2xl border-2 border-amber-500/50 bg-gradient-to-b from-amber-950/20 to-slate-900 flex flex-col items-center text-center justify-between glow-amber scale-105">
+          <div className="order-1 sm:order-2 glass-panel p-5 sm:p-6 rounded-2xl border-2 border-amber-500/50 bg-gradient-to-b from-amber-950/20 to-slate-900 flex flex-col items-center text-center justify-between glow-amber sm:scale-105">
             <div className="flex flex-col items-center">
               <Crown className="w-6 h-6 text-amber-400 animate-bounce mb-1" />
               <div className="relative mb-2">
                 <img
-                  src={
-                    leaderboardData[0].avatar_url ||
-                    `https://api.dicebear.com/7.x/avataaars/svg?seed=${leaderboardData[0].student_name}`
-                  }
+                  src={getAvatarDisplayUrl(leaderboardData[0].avatar_url)}
                   alt={leaderboardData[0].student_name}
                   className="w-20 h-20 rounded-full border-2 border-amber-400 object-cover"
                 />
@@ -178,7 +173,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
             </div>
             <div className="mt-4 py-2 px-4 rounded-full bg-amber-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/30">
               <Coins className="w-4 h-4" />
-              {leaderboardData[0].total_tokens} Tokens
+              {leaderboardData[0].total_tokens} {t('tokens_unit')}
             </div>
           </div>
 
@@ -187,10 +182,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
             <div className="flex flex-col items-center">
               <div className="relative mb-2">
                 <img
-                  src={
-                    leaderboardData[2].avatar_url ||
-                    `https://api.dicebear.com/7.x/avataaars/svg?seed=${leaderboardData[2].student_name}`
-                  }
+                  src={getAvatarDisplayUrl(leaderboardData[2].avatar_url)}
                   alt={leaderboardData[2].student_name}
                   className="w-16 h-16 rounded-full border-2 border-amber-700 object-cover"
                 />
@@ -203,7 +195,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
             </div>
             <div className="mt-3 py-1.5 px-3 rounded-full bg-slate-800 text-slate-200 font-bold text-xs flex items-center gap-1 border border-slate-700">
               <Coins className="w-3.5 h-3.5 text-amber-400" />
-              {leaderboardData[2].total_tokens} Tokens
+              {leaderboardData[2].total_tokens} {t('tokens_unit')}
             </div>
           </div>
         </div>
@@ -228,10 +220,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
                   {getRankBadge(entry.rank)}
 
                   <img
-                    src={
-                      entry.avatar_url ||
-                      `https://api.dicebear.com/7.x/avataaars/svg?seed=${entry.student_name}`
-                    }
+                    src={getAvatarDisplayUrl(entry.avatar_url)}
                     alt={entry.student_name}
                     className="w-10 h-10 rounded-full border border-slate-700 object-cover"
                   />
@@ -240,8 +229,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-bold text-white">{entry.student_name}</p>
                       {isMe && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-slate-950">
-                          YOU
+                        <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 uppercase tracking-wider">
+                          {language === 'uz' ? 'SIZ' : 'YOU'}
                         </span>
                       )}
                     </div>
@@ -255,7 +244,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ currentGroupId
                     {entry.total_tokens}
                   </div>
                   <p className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">
-                    Tokens Earned
+                    {language === 'uz' ? 'To‘plangan tokenlar' : 'Tokens Earned'}
                   </p>
                 </div>
               </div>

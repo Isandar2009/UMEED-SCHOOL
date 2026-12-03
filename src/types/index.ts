@@ -1,8 +1,8 @@
-export type UserRole = 'admin' | 'teacher' | 'student';
+export type UserRole = 'admin' | 'teacher_assistant' | 'teacher' | 'student';
 
 export type CourseName = 'English' | 'SAT' | 'Mathematics' | 'Computer Literacy';
 
-export type AttendanceStatus = 'present' | 'absent' | 'late';
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
 
 export type PaymentStatus = 'paid' | 'pending' | 'overdue';
 
@@ -14,6 +14,7 @@ export interface UserProfile {
   full_name: string;
   role: UserRole;
   avatar_url?: string;
+  is_active?: boolean;
   created_at: string;
 }
 
@@ -31,8 +32,12 @@ export interface Group {
   course_name?: CourseName;
   teacher_id: string;
   teacher_name?: string;
+  assistant_ids?: string[];
   name: string; // e.g. "English Group-A", "SAT Intensive"
-  schedule: string; // e.g. "Mon, Wed, Fri - 16:00"
+  schedule: string;
+  schedule_days?: number[] | null;
+  schedule_start_time?: string | null;
+  schedule_end_time?: string | null;
   created_at?: string;
   student_count?: number;
 }
@@ -53,6 +58,12 @@ export interface AttendanceRecord {
   student_name?: string;
   date: string; // YYYY-MM-DD
   status: AttendanceStatus;
+  note?: string | null;
+  marked_by?: string | null;
+  updated_by?: string | null;
+  updated_at?: string;
+  marked_by_name?: string;
+  updated_by_name?: string;
   created_at?: string;
 }
 
@@ -95,7 +106,7 @@ export interface QuizQuestion {
   question: string;
   type: 'multiple_choice' | 'short_answer';
   options?: string[]; // for multiple choice
-  correct_answer: string; // trimmed lowercase match for short answer, or exact option
+  correct_answer?: string;
   points?: number;
 }
 

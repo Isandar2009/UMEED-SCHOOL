@@ -10,10 +10,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { formatDate } from '../../lib/date';
 
 export const TokenWallet: React.FC = () => {
   const { currentUser } = useAuth();
   const { getStudentTokenBalance, submissions, quizzes } = useData();
+  const { t, language } = useLanguage();
 
   if (!currentUser) return null;
 
@@ -22,10 +25,10 @@ export const TokenWallet: React.FC = () => {
 
   // Gamification Tier
   const getTier = (tokens: number) => {
-    if (tokens >= 500) return { name: 'Diamond Scholar', next: 1000, color: 'text-cyan-400' };
-    if (tokens >= 300) return { name: 'Gold Scholar', next: 500, color: 'text-amber-400' };
-    if (tokens >= 150) return { name: 'Silver Scholar', next: 300, color: 'text-slate-300' };
-    return { name: 'Bronze Scholar', next: 150, color: 'text-amber-600' };
+    if (tokens >= 500) return { name: t('diamond_scholar'), next: 1000, color: 'text-cyan-400' };
+    if (tokens >= 300) return { name: t('gold_scholar'), next: 500, color: 'text-amber-400' };
+    if (tokens >= 150) return { name: t('silver_scholar'), next: 300, color: 'text-slate-300' };
+    return { name: t('bronze_scholar'), next: 150, color: 'text-amber-600' };
   };
 
   const tier = getTier(totalTokens);
@@ -37,15 +40,15 @@ export const TokenWallet: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 uppercase tracking-wider">
-              Gamified Economics
+              {t('token_economics')}
             </span>
           </div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5 mt-1">
             <Coins className="w-6 h-6 text-amber-400" />
-            English Token Wallet &amp; Rewards
+            {t('student_token_wallet_title')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Accumulate tokens through verified English quiz challenges to redeem academic scholarships
+            {t('token_wallet_description')}
           </p>
         </div>
       </div>
@@ -59,16 +62,16 @@ export const TokenWallet: React.FC = () => {
 
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-amber-400/90">
-              Total Token Balance
+              {t('total_token_balance')}
             </p>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-4xl sm:text-5xl font-black text-amber-300 font-mono tracking-tight">
                 {totalTokens}
               </span>
-              <span className="text-sm font-semibold text-amber-400">Tokens 🪙</span>
+              <span className="text-sm font-semibold text-amber-400">{t('tokens_unit')} 🪙</span>
             </div>
             <p className="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Current Rank Tier:{' '}
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" /> {t('current_rank_tier')}{' '}
               <span className={`font-bold ${tier.color}`}>{tier.name}</span>
             </p>
           </div>
@@ -77,7 +80,7 @@ export const TokenWallet: React.FC = () => {
         {/* Tier Progress */}
         <div className="w-full md:w-72 p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Next Tier Progress:</span>
+            <span className="text-slate-400">{t('next_tier_progress')}</span>
             <span className="text-amber-400 font-bold">{totalTokens} / {tier.next}</span>
           </div>
           <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
@@ -87,7 +90,7 @@ export const TokenWallet: React.FC = () => {
             />
           </div>
           <p className="text-[11px] text-slate-500">
-            Earn {Math.max(0, tier.next - totalTokens)} more tokens to level up!
+            {t('tokens_to_level_up', { count: Math.max(0, tier.next - totalTokens) })}
           </p>
         </div>
       </div>
@@ -98,9 +101,9 @@ export const TokenWallet: React.FC = () => {
           <div className="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 w-fit">
             <Gift className="w-5 h-5" />
           </div>
-          <h4 className="text-sm font-bold text-white">Full Term Scholarship</h4>
+          <h4 className="text-sm font-bold text-white">{t('scholarship_full_term')}</h4>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Top 3 students at the end of each semester receive 100% tuition coverage for next term.
+            {t('scholarship_full_term_description')}
           </p>
         </div>
 
@@ -108,9 +111,9 @@ export const TokenWallet: React.FC = () => {
           <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 w-fit">
             <Award className="w-5 h-5" />
           </div>
-          <h4 className="text-sm font-bold text-white">Free Mock Exam Vouchers</h4>
+          <h4 className="text-sm font-bold text-white">{t('mock_exam_vouchers')}</h4>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Redeem 200 tokens for official Cambridge &amp; British Council full-length mock vouchers.
+            {t('mock_exam_vouchers_description')}
           </p>
         </div>
 
@@ -118,9 +121,9 @@ export const TokenWallet: React.FC = () => {
           <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 w-fit">
             <TrendingUp className="w-5 h-5" />
           </div>
-          <h4 className="text-sm font-bold text-white">Exclusive 1-on-1 Tutoring</h4>
+          <h4 className="text-sm font-bold text-white">{t('exclusive_tutoring')}</h4>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Book private IELTS Speaking or Writing feedback sessions with senior master teachers.
+            {t('exclusive_tutoring_description')}
           </p>
         </div>
       </div>
@@ -129,12 +132,12 @@ export const TokenWallet: React.FC = () => {
       <div className="glass-panel rounded-2xl border border-slate-800 p-6 space-y-4">
         <h3 className="text-base font-bold text-white flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          Token Earning Breakdown &amp; Transaction History
+          {t('token_earning_history')}
         </h3>
 
         {mySubmissions.length === 0 ? (
           <p className="text-xs text-slate-500 italic py-4 text-center">
-            You haven't completed any quizzes yet. Go to Quiz Center to earn your first tokens!
+            {t('no_quiz_tokens_yet')}
           </p>
         ) : (
           <div className="divide-y divide-slate-800">
@@ -153,7 +156,7 @@ export const TokenWallet: React.FC = () => {
                       <p className="font-bold text-white">{quiz?.title || 'English Quiz'}</p>
                       <p className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
                         <Calendar className="w-3 h-3 text-slate-500" />
-                        {new Date(sub.submitted_at).toLocaleDateString()} • Score: {sub.score}%
+                        {formatDate(new Date(sub.submitted_at), 'short', language)} • {t('score_label_colon')} {sub.score}%
                       </p>
                     </div>
                   </div>

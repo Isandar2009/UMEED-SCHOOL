@@ -133,14 +133,16 @@ export const AttendanceLog: React.FC = () => {
         <div className="p-4 border-b border-slate-800 bg-slate-900/40 flex items-center justify-between">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <Calendar className="w-4 h-4 text-emerald-400" />
-            Class Presence Records
+            {language === 'uz' ? 'Darslardagi Qatnashuv Yozuvlari' : 'Class Presence Records'}
           </h3>
-          <span className="text-xs text-slate-400">{myRecords.length} Total recorded sessions</span>
+          <span className="text-xs text-slate-400">
+            {myRecords.length} {language === 'uz' ? 'ta qayd etilgan dars' : 'Total recorded sessions'}
+          </span>
         </div>
 
         {myRecords.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-xs">
-            No attendance records found for the selected course filter.
+            {language === 'uz' ? 'Tanlangan kurs bo‘yicha davomat yozuvlari topilmadi.' : 'No attendance records found for the selected course filter.'}
           </div>
         ) : (
           <div className="divide-y divide-slate-800 text-xs">
@@ -157,7 +159,7 @@ export const AttendanceLog: React.FC = () => {
                     </div>
                     <div>
                       <p className="font-bold text-white">{rec.date}</p>
-                      <p className="text-[11px] text-slate-400">{group?.name || 'Class Session'}</p>
+                      <p className="text-[11px] text-slate-400">{group?.name || (language === 'uz' ? 'Dars mashg‘uloti' : 'Class Session')}</p>
                     </div>
                   </div>
 

@@ -3,13 +3,13 @@ import {
   BookOpen,
   FileText,
   Video,
-  Download,
-  ExternalLink,
   Search
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { ResourceAccess } from '../common/ResourceAccess';
+import { formatDate } from '../../lib/date';
 
 interface DigitalLibraryProps {
   initialGroupId?: string;
@@ -31,7 +31,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
 
   // Available resources for student's groups
   const availableResources = resources.filter(r => {
-    const isEnrolled = myGroupIds.includes(r.group_id) || myGroupIds.length === 0;
+    const isEnrolled = myGroupIds.includes(r.group_id);
     const matchesGroup = !selectedGroupId || r.group_id === selectedGroupId;
     const matchesType = filterType === 'all' || r.type === filterType;
     const matchesSearch =
@@ -92,7 +92,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
-            placeholder="Search books, topics..."
+            placeholder={t('search_books_topics')}
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
@@ -104,7 +104,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {availableResources.length === 0 ? (
           <div className="glass-panel p-8 rounded-2xl border border-slate-800 text-center col-span-2 text-slate-400 text-xs">
-            No study materials found for this selection.
+            {language === 'uz' ? 'Ushbu bo‘lim bo‘yicha o‘quv materiallari topilmadi.' : 'No study materials found for this selection.'}
           </div>
         ) : (
           availableResources.map(res => {
@@ -129,7 +129,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
                       ) : (
                         <Video className="w-3.5 h-3.5" />
                       )}
-                      {res.type === 'pdf' ? 'PDF Textbook' : 'Video Lesson'}
+                      {res.type === 'pdf' ? (language === 'uz' ? 'PDF Darslik' : 'PDF Textbook') : (language === 'uz' ? 'Video Dars' : 'Video Lesson')}
                     </span>
 
                     <span className="text-[11px] text-slate-400">{group?.name}</span>
@@ -142,46 +142,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
                     </p>
                   )}
 
-                  {/* Video Embed */}
-                  {res.type === 'video' && res.file_or_url.includes('youtube') && (
-                    <div className="mt-4 aspect-video rounded-xl overflow-hidden bg-slate-900 border border-slate-800">
-                      <iframe
-                        src={res.file_or_url}
-                        title={res.title}
-                        className="w-full h-full"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
-                    </div>
-                  )}
+                  <ResourceAccess resource={res} />
                 </div>
 
                 <div className="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs">
                   <span className="text-slate-500">
-                    Added {new Date(res.created_at).toLocaleDateString()}
+                    {language === 'uz' ? 'Qo‘shilgan sana: ' : 'Added '}{formatDate(new Date(res.created_at), 'short', language)}
                   </span>
-
-                  {res.type === 'pdf' ? (
-                    <a
-                      href={res.file_or_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3.5 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md shadow-rose-600/10"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Download PDF
-                    </a>
-                  ) : (
-                    <a
-                      href={res.file_or_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3.5 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md shadow-cyan-600/10"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Open Full Screen
-                    </a>
-                  )}
                 </div>
               </div>
             );
