@@ -13,7 +13,7 @@ import {
   Play,
   FileText,
   ChevronRight,
-  ExternalLink
+  X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -23,7 +23,8 @@ import { StatCard } from '../common/StatCard';
 import { Link } from 'react-router-dom';
 import { QuizPlayerModal } from './QuizPlayerModal';
 import { StudentPaymentNotice } from './StudentPaymentNotice';
-import { Quiz } from '../../types';
+import { ResourceAccess } from '../common/ResourceAccess';
+import { Quiz, ResourceItem } from '../../types';
 import { formatDate } from '../../lib/date';
 import { formatGroupSchedule, getGroupSchedule } from '../../lib/groupSchedule';
 
@@ -63,6 +64,7 @@ export const StudentDashboard: React.FC = () => {
     myGroups[0]?.id || groups[0]?.id || ''
   );
   const [activeQuizForPlayer, setActiveQuizForPlayer] = useState<Quiz | null>(null);
+  const [previewResource, setPreviewResource] = useState<ResourceItem | null>(null);
 
   const activeGroup = groups.find(g => g.id === activeGroupId) || myGroups[0] || groups[0];
   const isEnglishActive =
@@ -521,21 +523,56 @@ export const StudentDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <a
-                    href={res.file_or_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs text-slate-200 font-bold shrink-0 flex items-center gap-1.5 transition-all border border-slate-700 hover:border-cyan-500/40 shadow-sm"
+                  <button
+                    type="button"
+                    onClick={() => setPreviewResource(res)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs text-slate-200 font-bold shrink-0 flex items-center gap-1.5 transition-all border border-slate-700 hover:border-cyan-500/40 shadow-sm touch-manipulation active:scale-95"
                   >
                     <span>{language === 'uz' ? 'Ko‘rish' : 'View'}</span>
-                    <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
-                  </a>
+                    <Play className="w-3.5 h-3.5 text-cyan-400" />
+                  </button>
                 </div>
               ))}
             </div>
           )}
         </div>
       </div>
+
+      {/* Resource / Video Preview Modal */}
+      {previewResource && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+          <div className="spatial-card w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-white/15 bg-slate-900/95 p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto specular-top">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+              <div className="min-w-0">
+                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  previewResource.type === 'pdf'
+                    ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                    : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
+                }`}>
+                  {previewResource.type === 'pdf' ? '📄 PDF' : '🎥 Video'}
+                </span>
+                <h3 className="text-base sm:text-lg font-black text-white mt-1.5 leading-snug">
+                  {previewResource.title}
+                </h3>
+                {previewResource.description && (
+                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                    {previewResource.description}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewResource(null)}
+                className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+                aria-label="Close preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ResourceAccess resource={previewResource} />
+          </div>
+        </div>
+      )}
 
       {/* Quiz Player Modal */}
       {activeQuizForPlayer && (

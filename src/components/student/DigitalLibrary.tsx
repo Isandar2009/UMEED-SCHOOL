@@ -71,16 +71,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="glass-panel p-4 rounded-2xl border border-slate-800 flex flex-col md:flex-row gap-4 items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="spatial-card p-3.5 sm:p-4 rounded-2xl border border-white/10 bg-slate-900/80 backdrop-blur-2xl flex flex-col md:flex-row gap-3 sm:gap-4 items-stretch md:items-center justify-between shadow-xl">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
           {(['all', 'pdf', 'video'] as const).map(tab => (
             <button
               key={tab}
               onClick={() => setFilterType(tab)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold uppercase tracking-wider transition-colors ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all whitespace-nowrap shrink-0 touch-manipulation active:scale-95 ${
                 filterType === tab
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-md shadow-indigo-600/30 border border-indigo-400/40'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/80 border border-transparent'
               }`}
             >
               {tab === 'all' ? t('all_materials') : tab === 'pdf' ? t('pdf_textbooks') : t('video_lessons')}
@@ -95,15 +95,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
             placeholder={t('search_books_topics')}
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
           />
         </div>
       </div>
 
       {/* Resources Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
         {availableResources.length === 0 ? (
-          <div className="glass-panel p-8 rounded-2xl border border-slate-800 text-center col-span-2 text-slate-400 text-xs">
+          <div className="spatial-card p-8 rounded-2xl border border-white/10 bg-slate-900/70 text-center col-span-full text-slate-400 text-xs">
             {language === 'uz' ? 'Ushbu bo‘lim bo‘yicha o‘quv materiallari topilmadi.' : 'No study materials found for this selection.'}
           </div>
         ) : (
@@ -113,7 +113,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({ initialGroupId }
             return (
               <div
                 key={res.id}
-                className="glass-panel rounded-2xl p-5 border border-slate-800 hover:border-slate-700 transition-all flex flex-col justify-between"
+                className="spatial-card rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-white/10 bg-slate-900/80 backdrop-blur-2xl hover:border-cyan-500/30 transition-all flex flex-col justify-between shadow-xl"
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">

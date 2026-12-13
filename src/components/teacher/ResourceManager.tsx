@@ -131,20 +131,20 @@ export const ResourceManager: React.FC = () => {
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="spatial-card rounded-2xl sm:rounded-3xl bg-slate-900/80 border border-white/10 p-4 sm:p-6 shadow-2xl backdrop-blur-2xl specular-top flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
-            <BookOpen className="w-6 h-6 text-indigo-400" />
-            {t('course_materials_video_lessons')}
+          <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2.5">
+            <BookOpen className="w-6 h-6 text-indigo-400 shrink-0" />
+            <span className="text-holographic">{t('course_materials_video_lessons')}</span>
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-300 mt-1">
             {t('resource_manager_description')}
           </p>
         </div>
 
         <button
           onClick={() => setIsModalOpen(true)}
-          className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-lg shadow-indigo-600/30 flex items-center gap-2 transition-colors self-start sm:self-auto"
+          className="px-4 py-2.5 rounded-xl sm:rounded-2xl bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-xs font-black text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/40 flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] self-stretch sm:self-auto min-h-[42px] touch-manipulation"
         >
           <Plus className="w-4 h-4" />
           {t('add_resource')}
@@ -164,14 +164,14 @@ export const ResourceManager: React.FC = () => {
       )}
 
       {/* Select Group */}
-      <div className="glass-panel p-4 rounded-2xl border border-slate-800 flex items-center justify-between">
-        <label className="text-xs font-semibold text-slate-300">
+      <div className="spatial-card p-3.5 sm:p-4 rounded-2xl border border-white/10 bg-slate-900/80 backdrop-blur-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <label className="text-xs font-bold text-slate-300">
           {t('viewing_resources_group')}
         </label>
         <select
           value={selectedGroupId}
           onChange={e => setSelectedGroupId(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500"
+          className="w-full sm:w-auto px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-xs text-white focus:outline-none focus:border-indigo-500"
         >
           {myGroups.map(g => (
             <option key={g.id} value={g.id}>
@@ -182,16 +182,16 @@ export const ResourceManager: React.FC = () => {
       </div>
 
       {/* Resources Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
         {groupResources.length === 0 ? (
-          <div className="glass-panel p-8 rounded-2xl border border-slate-800 text-center col-span-2 text-slate-400 text-xs">
+          <div className="spatial-card p-8 rounded-2xl border border-white/10 bg-slate-900/70 text-center col-span-full text-slate-400 text-xs">
             {t('no_resources_in_group')}
           </div>
         ) : (
           groupResources.map(res => (
             <div
               key={res.id}
-              className="glass-panel rounded-2xl p-5 border border-slate-800 flex flex-col justify-between hover:border-slate-700 transition-colors"
+              className="spatial-card rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-white/10 bg-slate-900/80 backdrop-blur-2xl flex flex-col justify-between hover:border-cyan-500/30 transition-all shadow-xl"
             >
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -242,14 +242,14 @@ export const ResourceManager: React.FC = () => {
 
       {/* Add Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="glass-panel w-full max-w-md rounded-2xl border border-slate-700 p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+          <div className="spatial-card w-full max-w-md rounded-2xl sm:rounded-3xl border border-white/15 bg-slate-900/95 p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto specular-top">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-indigo-400" />
                 {t('add_group_material_lecture')}
               </h3>
-              <button onClick={closeModal} className="text-slate-400 hover:text-white" disabled={isUploading}>
+              <button onClick={closeModal} className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800" disabled={isUploading}>
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -344,14 +344,23 @@ export const ResourceManager: React.FC = () => {
                     {file && <p className="mt-1 text-[11px] text-slate-400">{file.name} · {(file.size / (1024 * 1024)).toFixed(1)} MB</p>}
                   </>
                 ) : (
-                  <input
-                    type="url"
-                    placeholder={resType === 'pdf' ? 'https://.../document.pdf' : 'https://www.youtube.com/embed/...'}
-                    value={url}
-                    onChange={e => setUrl(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-indigo-500"
-                    required
-                  />
+                  <>
+                    <input
+                      type="url"
+                      placeholder={resType === 'pdf' ? 'https://.../document.pdf' : 'https://youtube.com/watch?v=... / https://youtu.be/...'}
+                      value={url}
+                      onChange={e => setUrl(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-950/80 border border-white/10 text-xs text-white focus:outline-none focus:border-indigo-500"
+                      required
+                    />
+                    {resType === 'video' && (
+                      <p className="mt-1.5 text-[11px] text-slate-400">
+                        {language === 'uz'
+                          ? 'Oddiy YouTube, YouTube Shorts, Vimeo yoki to‘g‘ridan-to‘g‘ri .mp4 havolasini kiriting.'
+                          : 'Paste any YouTube, Shorts, Vimeo, or direct .mp4 video link.'}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
 

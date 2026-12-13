@@ -56,6 +56,74 @@ const getFilePath = (reference: string, prefix: string): string => {
   return decodeURIComponent(reference.slice(prefix.length));
 };
 
+export type VideoProvider = 'youtube' | 'vimeo' | 'direct' | 'external';
+
+export function parseVideoUrl(rawUrl: string): {
+  provider: VideoProvider;
+  embedUrl: string;
+  watchUrl: string;
+} {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { provider: 'external', embedUrl: trimmed, watchUrl: trimmed };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      let videoId = parsed.searchParams.get('v') || '';
+      if (!videoId) {
+        const parts = parsed.pathname.split('/').filter(Boolean);
+        if (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live' || parts[0] === 'v') {
+          videoId = parts[1] || '';
+        }
+      }
+      if (videoId) {
+        return {
+          provider: 'youtube',
+          embedUrl: `https://www.youtube.com/embed/${videoId}`,
+          watchUrl: `https://www.youtube.com/watch?v=${videoId}`
+        };
+      }
+    }
+
+    if (host === 'youtu.be') {
+      const videoId = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      if (videoId) {
+        return {
+          provider: 'youtube',
+          embedUrl: `https://www.youtube.com/embed/${videoId}`,
+          watchUrl: `https://www.youtube.com/watch?v=${videoId}`
+        };
+      }
+    }
+
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const videoId = [...parts].reverse().find(segment => /^\d+$/.test(segment));
+      if (videoId) {
+        return {
+          provider: 'vimeo',
+          embedUrl: `https://player.vimeo.com/video/${videoId}`,
+          watchUrl: `https://vimeo.com/${videoId}`
+        };
+      }
+    }
+
+    if (/\.(mp4|webm|mov|m4v|mkv|ogg)$/i.test(parsed.pathname)) {
+      return { provider: 'direct', embedUrl: trimmed, watchUrl: trimmed };
+    }
+  } catch {
+    if (trimmed.startsWith('blob:') || trimmed.startsWith('data:video/')) {
+      return { provider: 'direct', embedUrl: trimmed, watchUrl: trimmed };
+    }
+  }
+
+  return { provider: 'external', embedUrl: trimmed, watchUrl: trimmed };
+}
+
 export async function uploadResourceFile(file: File, groupId: string): Promise<string> {
   if (file.size > MAX_FILE_SIZE) {
     throw new Error('Files must be 500 MB or smaller.');
@@ -66,19 +134,21 @@ export async function uploadResourceFile(file: File, groupId: string): Promise<s
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
-    if (!supabase) {
-      throw new Error('Could not connect to Supabase Storage.');
+    if (supabase) {
+      try {
+        const path = `${groupId}/${fileId}-${safeName}`;
+        const { error } = await supabase.storage.from(BUCKET_NAME).upload(path, file, {
+          contentType: MIME_TYPES_BY_EXTENSION[file.name.split('.').pop()?.toLowerCase() || ''] || file.type,
+          upsert: false
+        });
+        if (!error) {
+          return `${SUPABASE_PREFIX}${encodeURIComponent(path)}`;
+        }
+        console.warn('Supabase Storage upload unavailable, falling back to local browser storage:', error.message);
+      } catch (err) {
+        console.warn('Supabase Storage upload error, falling back to local browser storage:', err);
+      }
     }
-
-    const path = `${groupId}/${fileId}-${safeName}`;
-    const { error } = await supabase.storage.from(BUCKET_NAME).upload(path, file, {
-      contentType: MIME_TYPES_BY_EXTENSION[file.name.split('.').pop()?.toLowerCase() || ''] || file.type,
-      upsert: false
-    });
-    if (error) {
-      throw new Error(`File upload failed: ${error.message}`);
-    }
-    return `${SUPABASE_PREFIX}${encodeURIComponent(path)}`;
   }
 
   if (typeof indexedDB === 'undefined') {
@@ -124,14 +194,16 @@ export async function resolveResourceFile(reference: string): Promise<string> {
 export async function deleteResourceFile(reference: string): Promise<void> {
   if (reference.startsWith(SUPABASE_PREFIX)) {
     const supabase = getSupabaseClient();
-    if (!supabase) {
-      throw new Error('Connect to Supabase to delete this uploaded file.');
-    }
+    if (!supabase) return;
 
-    const path = getFilePath(reference, SUPABASE_PREFIX);
-    const { error } = await supabase.storage.from(BUCKET_NAME).remove([path]);
-    if (error) {
-      throw new Error(`Could not delete uploaded file: ${error.message}`);
+    try {
+      const path = getFilePath(reference, SUPABASE_PREFIX);
+      const { error } = await supabase.storage.from(BUCKET_NAME).remove([path]);
+      if (error) {
+        console.warn('Could not delete file from Supabase Storage:', error.message);
+      }
+    } catch (err) {
+      console.warn('Supabase Storage delete skipped:', err);
     }
   } else if (reference.startsWith(LOCAL_PREFIX)) {
     if (typeof indexedDB === 'undefined') {
