@@ -153,3 +153,14 @@ export interface LeaderboardEntry {
   total_tokens: number;
   quizzes_completed?: number;
 }
+
+export interface StudentOnlineSession {
+  id: string;
+  student_id: string;
+  started_at: string;
+  last_active_at: string;
+  ended_at?: string | null;
+  duration_seconds: number;
+  is_online: boolean;
+  created_at?: string;
+}

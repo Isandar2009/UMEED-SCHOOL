@@ -1,4 +1,4 @@
-import { Course, Group, UserProfile, PaymentRecord, AttendanceRecord, NewsItem, ResourceItem, Quiz, StudentTokens, QuizSubmission } from '../types';
+import { Course, Group, UserProfile, PaymentRecord, AttendanceRecord, NewsItem, ResourceItem, Quiz, StudentTokens, QuizSubmission, StudentOnlineSession } from '../types';
 
 export const INITIAL_COURSES: Course[] = [
   {
@@ -62,6 +62,15 @@ export const INITIAL_USERS: UserProfile[] = [
     avatar_url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
     created_at: '2026-01-15T11:00:00Z'
   },
+  // Teacher Assistant
+  {
+    id: 'assistant-english',
+    email: 'assistant.english@umeed.uz',
+    full_name: 'Ms. Dilnoza Azimova (Assistant)',
+    role: 'teacher_assistant',
+    avatar_url: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
+    created_at: '2026-01-16T09:00:00Z'
+  },
   // Students
   {
     id: 'student-bobur',
@@ -112,6 +121,7 @@ export const INITIAL_GROUPS: Group[] = [
     course_name: 'English',
     teacher_id: 'teacher-english',
     teacher_name: 'Mr. Jasur Rahimov (English)',
+    assistant_ids: ['assistant-english'],
     name: 'English — IELTS Band 7.5+ Group A',
     schedule: 'Mon, Wed, Fri • 16:00 - 18:00',
     student_count: 5
@@ -505,3 +515,54 @@ export const INITIAL_TOKENS: Record<string, number> = {
   'student-madina': 195,
   'student-farrukh': 110
 };
+
+const minutesAgoIso = (minutesAgo: number) =>
+  new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+const daysAgoSession = (daysAgo: number, startHour: number, startMinute: number, durationMinutes: number, id: string, studentId: string): StudentOnlineSession => {
+  const start = new Date();
+  start.setDate(start.getDate() - daysAgo);
+  start.setHours(startHour, startMinute, 0, 0);
+  const end = new Date(start.getTime() + durationMinutes * 60_000);
+  return {
+    id,
+    student_id: studentId,
+    started_at: start.toISOString(),
+    last_active_at: end.toISOString(),
+    ended_at: end.toISOString(),
+    duration_seconds: durationMinutes * 60,
+    is_online: false
+  };
+};
+
+export const INITIAL_ONLINE_SESSIONS: StudentOnlineSession[] = [
+  // Active demo session for Zilola (started 22 mins ago, heartbeat 15s ago)
+  {
+    id: 'sess-zilola-live',
+    student_id: 'student-zilola',
+    started_at: minutesAgoIso(22),
+    last_active_at: new Date(Date.now() - 15_000).toISOString(),
+    ended_at: null,
+    duration_seconds: 22 * 60,
+    is_online: true
+  },
+  // Earlier today & past week sessions
+  daysAgoSession(0, 9, 15, 47, 'sess-bobur-today-1', 'student-bobur'),
+  daysAgoSession(0, 14, 10, 34, 'sess-bobur-today-2', 'student-bobur'),
+  daysAgoSession(1, 18, 5, 62, 'sess-bobur-yest-1', 'student-bobur'),
+  daysAgoSession(3, 16, 30, 55, 'sess-bobur-3d-1', 'student-bobur'),
+
+  daysAgoSession(0, 11, 0, 52, 'sess-zilola-today-1', 'student-zilola'),
+  daysAgoSession(1, 15, 20, 74, 'sess-zilola-yest-1', 'student-zilola'),
+  daysAgoSession(2, 19, 10, 41, 'sess-zilola-2d-1', 'student-zilola'),
+
+  daysAgoSession(0, 12, 40, 29, 'sess-timur-today-1', 'student-timur'),
+  daysAgoSession(2, 17, 0, 68, 'sess-timur-2d-1', 'student-timur'),
+  daysAgoSession(4, 20, 15, 38, 'sess-timur-4d-1', 'student-timur'),
+
+  daysAgoSession(1, 10, 30, 44, 'sess-madina-yest-1', 'student-madina'),
+  daysAgoSession(3, 13, 15, 51, 'sess-madina-3d-1', 'student-madina'),
+
+  daysAgoSession(2, 21, 0, 25, 'sess-farrukh-2d-1', 'student-farrukh'),
+  daysAgoSession(5, 16, 45, 39, 'sess-farrukh-5d-1', 'student-farrukh')
+];

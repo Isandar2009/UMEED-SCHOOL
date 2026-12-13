@@ -17,6 +17,7 @@ import {
   BookOpen,
   Trophy,
   Coins,
+  Activity,
   LucideIcon
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -52,6 +53,7 @@ export const Navbar: React.FC = () => {
     { to: '/admin/users', label: t('nav_user_mgmt'), icon: Users },
     { to: '/admin/groups', label: t('nav_course_groups'), icon: FolderTree },
     { to: '/admin/attendance', label: t('nav_manager_attendance'), icon: CalendarCheck },
+    { to: '/admin/online-activity', label: t('nav_online_activity'), icon: Activity },
     { to: '/admin/payments', label: t('nav_payment_tracker'), icon: CreditCard },
     { to: '/admin/news', label: t('nav_news_mgmt'), icon: Bell }
   ];
@@ -59,6 +61,7 @@ export const Navbar: React.FC = () => {
   const teacherLinks: MobileNavItem[] = [
     { to: '/teacher/dashboard', label: t('nav_teacher_workstation'), icon: LayoutDashboard },
     { to: '/teacher/attendance', label: t('nav_attendance_tracker'), icon: CalendarCheck },
+    { to: '/teacher/online-activity', label: t('nav_online_activity'), icon: Activity },
     { to: '/teacher/quizzes', label: t('nav_quiz_engine'), icon: Award, highlight: true },
     { to: '/teacher/resources', label: t('nav_resource_mgmt'), icon: BookOpen }
   ];

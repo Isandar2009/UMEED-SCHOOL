@@ -28,10 +28,14 @@ import { getPaymentSummary } from '../../lib/payments';
 import { getAttendancePercentage, toDateKey } from '../../lib/attendance';
 import { StatCard } from '../common/StatCard';
 import { Link } from 'react-router-dom';
+import { isSessionEffectivelyOnline } from '../../lib/onlineSessions';
 
 export const AdminOverview: React.FC = () => {
-  const { allUsers, groups, studentTokens, payments, news, quizzes, submissions, enrollments, attendance, attendanceLoading } = useData();
+  const { allUsers, groups, studentTokens, payments, news, quizzes, submissions, enrollments, attendance, attendanceLoading, onlineSessions } = useData();
   const { t, language } = useLanguage();
+  const liveOnlineStudentsCount = new Set(
+    onlineSessions.filter(s => isSessionEffectivelyOnline(s)).map(s => s.student_id)
+  ).size;
 
   // User metrics
   const students = allUsers.filter(u => u.role === 'student');
@@ -256,28 +260,56 @@ export const AdminOverview: React.FC = () => {
         />
       </div>
 
-      <Link
-        to="/admin/attendance"
-        className="group flex min-w-0 flex-col gap-4 rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-slate-900/90 via-emerald-950/20 to-slate-900/90 p-5 backdrop-blur-2xl shadow-[0_12px_30px_rgba(16,185,129,0.15)] ring-1 ring-inset ring-emerald-500/20 transition-all hover:border-emerald-400 hover:shadow-[0_15px_40px_rgba(16,185,129,0.25)] sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div className="flex min-w-0 items-center gap-3.5">
-          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/15 p-3.5 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.25)]">
-            <CalendarCheck className="h-5 w-5" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+        <Link
+          to="/admin/attendance"
+          className="group flex min-w-0 flex-col gap-4 rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-slate-900/90 via-emerald-950/20 to-slate-900/90 p-5 backdrop-blur-2xl shadow-[0_12px_30px_rgba(16,185,129,0.15)] ring-1 ring-inset ring-emerald-500/20 transition-all hover:border-emerald-400 hover:shadow-[0_15px_40px_rgba(16,185,129,0.25)] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/15 p-3.5 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.25)] shrink-0">
+              <CalendarCheck className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-extrabold text-white text-sm sm:text-base">{t('attendance_monthly_summary')}</h2>
+              <p className="mt-1 break-words text-xs text-slate-300 font-medium">
+                <span className="text-emerald-400 font-bold">{t('attendance_total_present')}: {todayPresent}</span> · <span className="text-rose-400 font-bold">{t('attendance_total_absent')}: {todayAbsent}</span>
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h2 className="font-extrabold text-white text-sm sm:text-base">{t('attendance_monthly_summary')}</h2>
-            <p className="mt-1 break-words text-xs text-slate-300 font-medium">
-              <span className="text-emerald-400 font-bold">{t('attendance_total_present')}: {todayPresent}</span> · <span className="text-rose-400 font-bold">{t('attendance_total_absent')}: {todayAbsent}</span>
-            </p>
+          <div className="flex items-center justify-between gap-4 sm:justify-end">
+            <span className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-200 to-teal-400 font-mono">
+              {attendanceLoading ? '—' : `${getAttendancePercentage(todayAttendance)}%`}
+            </span>
+            <span className="text-xs font-bold text-indigo-300 group-hover:text-indigo-200 flex items-center gap-1 transition-transform group-hover:translate-x-1 shrink-0">{t('attendance_dashboard_link')} →</span>
           </div>
-        </div>
-        <div className="flex items-center justify-between gap-4 sm:justify-end">
-          <span className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-200 to-teal-400 font-mono">
-            {attendanceLoading ? '—' : `${getAttendancePercentage(todayAttendance)}%`}
-          </span>
-          <span className="text-xs font-bold text-indigo-300 group-hover:text-indigo-200 flex items-center gap-1 transition-transform group-hover:translate-x-1">{t('attendance_dashboard_link')} →</span>
-        </div>
-      </Link>
+        </Link>
+
+        <Link
+          to="/admin/online-activity"
+          className="group flex min-w-0 flex-col gap-4 rounded-3xl border border-cyan-500/30 bg-gradient-to-r from-slate-900/90 via-cyan-950/20 to-slate-900/90 p-5 backdrop-blur-2xl shadow-[0_12px_30px_rgba(6,182,212,0.15)] ring-1 ring-inset ring-cyan-500/20 transition-all hover:border-cyan-400 hover:shadow-[0_15px_40px_rgba(6,182,212,0.25)] sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="rounded-2xl border border-cyan-500/30 bg-cyan-500/15 p-3.5 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.25)] shrink-0">
+              <Activity className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-extrabold text-white text-sm sm:text-base flex items-center gap-2">
+                <span>{t('nav_online_activity')}</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              </h2>
+              <p className="mt-1 break-words text-xs text-slate-300 font-medium">
+                {t('of_total_students', { total: totalStudents })}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-4 sm:justify-end">
+            <span className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-200 to-emerald-400 font-mono">
+              {liveOnlineStudentsCount} online
+            </span>
+            <span className="text-xs font-bold text-cyan-300 group-hover:text-cyan-200 flex items-center gap-1 transition-transform group-hover:translate-x-1 shrink-0">{t('view_details')} →</span>
+          </div>
+        </Link>
+      </div>
 
       {/* Financial Health Section & English Tokenomics */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

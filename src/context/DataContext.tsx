@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Course,
@@ -12,7 +12,8 @@ import {
   Quiz,
   QuizSubmission,
   LeaderboardEntry,
-  UserProfile
+  UserProfile,
+  StudentOnlineSession
 } from '../types';
 import { COURSES } from '../lib/courses';
 import {
@@ -23,11 +24,21 @@ import {
   INITIAL_RESOURCES,
   INITIAL_QUIZZES,
   INITIAL_SUBMISSIONS,
-  INITIAL_TOKENS
+  INITIAL_TOKENS,
+  INITIAL_ONLINE_SESSIONS
 } from '../lib/mockData';
 import { useAuth } from './AuthContext';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import { getAttendancePercentage } from '../lib/attendance';
+import {
+  HEARTBEAT_INTERVAL_MS,
+  INACTIVITY_TIMEOUT_MS,
+  ONLINE_SESSIONS_STORAGE_KEY,
+  SESSION_UPDATED_EVENT,
+  closeActiveStudentSession,
+  getStoredActiveSession,
+  setStoredActiveSession
+} from '../lib/onlineSessions';
 
 interface DataContextType {
   courses: Course[];
@@ -40,9 +51,11 @@ interface DataContextType {
   quizzes: Quiz[];
   submissions: QuizSubmission[];
   studentTokens: Record<string, number>;
+  onlineSessions: StudentOnlineSession[];
   allUsers: UserProfile[];
   dataError: string | null;
   attendanceLoading: boolean;
+  refreshOnlineSessions: () => Promise<void>;
 
   // Attendance actions
   markAttendance: (groupId: string, studentId: string, date: string, status: AttendanceStatus) => Promise<void>;
@@ -162,6 +175,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [studentTokens, setStudentTokens] = useState<Record<string, number>>(() =>
     getStoredItem(STORAGE_KEYS.tokens, INITIAL_TOKENS)
   );
+  const [onlineSessions, setOnlineSessions] = useState<StudentOnlineSession[]>(() =>
+    getStoredItem(ONLINE_SESSIONS_STORAGE_KEY, INITIAL_ONLINE_SESSIONS)
+  );
   const [dataError, setDataError] = useState<string | null>(null);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
 
@@ -175,6 +191,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => { setStoredItem(STORAGE_KEYS.quizzes, quizzes); }, [quizzes]);
   useEffect(() => { setStoredItem(STORAGE_KEYS.submissions, submissions); }, [submissions]);
   useEffect(() => { setStoredItem(STORAGE_KEYS.tokens, studentTokens); }, [studentTokens]);
+  useEffect(() => { setStoredItem(ONLINE_SESSIONS_STORAGE_KEY, onlineSessions); }, [onlineSessions]);
 
   // Load school data from Supabase if available and populated
   useEffect(() => {
@@ -276,6 +293,281 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void loadSchoolData();
     return () => { active = false; };
   }, [currentUser, accountUsers]);
+
+  // Refresh student online sessions from Supabase (with automatic stale session cleanup)
+  const refreshOnlineSessions = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (supabase && isSupabaseConfigured()) {
+      try {
+        await supabase.rpc('close_stale_student_sessions', { inactivity_seconds: 120 });
+      } catch {
+        // RPC may not exist yet in unmigrated DBs; continue
+      }
+      try {
+        const { data, error } = await supabase
+          .from('student_online_sessions')
+          .select('*')
+          .order('started_at', { ascending: false })
+          .limit(300);
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+          setOnlineSessions(data as StudentOnlineSession[]);
+          return;
+        }
+      } catch {
+        // Fallback to local persisted sessions
+      }
+    }
+
+    // Also close any stale local demo sessions (> 2 mins inactive), except if owned by current active tab
+    const activeTabSession = getStoredActiveSession();
+    const nowMs = Date.now();
+    setOnlineSessions(prev => {
+      let changed = false;
+      const next = prev.map(session => {
+        if (!session.is_online || session.ended_at) return session;
+        if (activeTabSession?.id === session.id) return session;
+        // Keep seeded live demo session fresh while testing unless expired beyond timeout
+        const lastMs = Date.parse(session.last_active_at);
+        if (!Number.isNaN(lastMs) && nowMs - lastMs > INACTIVITY_TIMEOUT_MS) {
+          changed = true;
+          const startMs = Date.parse(session.started_at);
+          return {
+            ...session,
+            is_online: false,
+            ended_at: session.last_active_at,
+            duration_seconds: !Number.isNaN(startMs)
+              ? Math.max(0, Math.floor((lastMs - startMs) / 1000))
+              : session.duration_seconds
+          };
+        }
+        return session;
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  // Listen to cross-tab / logout local session updates
+  useEffect(() => {
+    const handleSessionsUpdated = () => {
+      setOnlineSessions(getStoredItem(ONLINE_SESSIONS_STORAGE_KEY, INITIAL_ONLINE_SESSIONS));
+    };
+    window.addEventListener(SESSION_UPDATED_EVENT, handleSessionsUpdated);
+    window.addEventListener('storage', handleSessionsUpdated);
+    return () => {
+      window.removeEventListener(SESSION_UPDATED_EVENT, handleSessionsUpdated);
+      window.removeEventListener('storage', handleSessionsUpdated);
+    };
+  }, []);
+
+  // Refresh sessions periodically for Manager, Teacher, and Teacher Assistant
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'student') return;
+    void refreshOnlineSessions();
+    const interval = window.setInterval(() => {
+      void refreshOnlineSessions();
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, [currentUser, refreshOnlineSessions]);
+
+  // Student Online Presence & Heartbeat Tracker
+  const lastInteractionRef = useRef<number>(Date.now());
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'student') return;
+
+    const studentId = currentUser.id;
+    let isMounted = true;
+    let isStarting = false;
+    lastInteractionRef.current = Date.now();
+
+    const startNewSession = async () => {
+      if (!isMounted || isStarting || document.visibilityState === 'hidden') return;
+      if (getStoredActiveSession()?.studentId === studentId) return;
+
+      isStarting = true;
+      const nowIso = new Date().toISOString();
+      const localId = `sess-${studentId}-${Date.now()}`;
+      let createdSession: StudentOnlineSession = {
+        id: localId,
+        student_id: studentId,
+        started_at: nowIso,
+        last_active_at: nowIso,
+        ended_at: null,
+        duration_seconds: 0,
+        is_online: true
+      };
+      let isSupabasePersisted = false;
+      let accessToken: string | undefined;
+
+      const supabase = getSupabaseClient();
+      if (supabase && isSupabaseConfigured()) {
+        try {
+          const { data: authData } = await supabase.auth.getSession();
+          accessToken = authData.session?.access_token;
+          if (authData.session?.user?.id === studentId) {
+            const { data, error } = await supabase
+              .from('student_online_sessions')
+              .insert({
+                student_id: studentId,
+                started_at: nowIso,
+                last_active_at: nowIso,
+                duration_seconds: 0,
+                is_online: true
+              })
+              .select('*')
+              .single();
+
+            if (!error && data) {
+              createdSession = data as StudentOnlineSession;
+              isSupabasePersisted = true;
+            }
+          }
+        } catch {
+          // fallback to local session
+        }
+      }
+
+      if (!isMounted) {
+        isStarting = false;
+        return;
+      }
+
+      setStoredActiveSession({
+        id: createdSession.id,
+        studentId,
+        startedAt: createdSession.started_at,
+        isSupabasePersisted,
+        accessToken
+      });
+
+      setOnlineSessions(prev => {
+        // Close any older dangling active sessions for this student locally
+        const cleaned = prev.map(s => {
+          if (s.student_id === studentId && s.is_online && !s.ended_at) {
+            const startMs = Date.parse(s.started_at);
+            const lastMs = Date.parse(s.last_active_at);
+            return {
+              ...s,
+              is_online: false,
+              ended_at: s.last_active_at,
+              duration_seconds: !Number.isNaN(startMs) && !Number.isNaN(lastMs)
+                ? Math.max(0, Math.floor((lastMs - startMs) / 1000))
+                : s.duration_seconds
+            };
+          }
+          return s;
+        });
+        return [createdSession, ...cleaned];
+      });
+
+      isStarting = false;
+    };
+
+    const sendHeartbeat = async () => {
+      const active = getStoredActiveSession();
+      if (!active || active.studentId !== studentId) return;
+
+      const nowMs = Date.now();
+      if (nowMs - lastInteractionRef.current > INACTIVITY_TIMEOUT_MS) {
+        await closeActiveStudentSession(studentId, {
+          endedAtIso: new Date(lastInteractionRef.current).toISOString()
+        });
+        return;
+      }
+
+      const nowIso = new Date(nowMs).toISOString();
+      const startMs = Date.parse(active.startedAt);
+      const durationSeconds = !Number.isNaN(startMs)
+        ? Math.max(0, Math.floor((nowMs - startMs) / 1000))
+        : 0;
+
+      setOnlineSessions(prev =>
+        prev.map(s =>
+          s.id === active.id
+            ? { ...s, last_active_at: nowIso, duration_seconds: durationSeconds, is_online: true }
+            : s
+        )
+      );
+
+      if (active.isSupabasePersisted) {
+        const supabase = getSupabaseClient();
+        if (supabase && isSupabaseConfigured()) {
+          try {
+            const { data: authData } = await supabase.auth.getSession();
+            if (authData.session?.access_token && authData.session.access_token !== active.accessToken) {
+              setStoredActiveSession({ ...active, accessToken: authData.session.access_token });
+            }
+            await supabase
+              .from('student_online_sessions')
+              .update({
+                last_active_at: nowIso,
+                duration_seconds: durationSeconds,
+                is_online: true
+              })
+              .eq('id', active.id);
+          } catch {
+            // ignore transient network error
+          }
+        }
+      }
+    };
+
+    const markUserInteraction = () => {
+      lastInteractionRef.current = Date.now();
+      if (!getStoredActiveSession() && document.visibilityState === 'visible') {
+        void startNewSession();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void closeActiveStudentSession(studentId, { keepalive: true });
+      } else {
+        lastInteractionRef.current = Date.now();
+        void startNewSession();
+      }
+    };
+
+    const handleUnload = () => {
+      void closeActiveStudentSession(studentId, { keepalive: true });
+    };
+
+    void startNewSession();
+
+    const interactionEvents = ['mousemove', 'keydown', 'pointerdown', 'scroll', 'touchstart'] as const;
+    interactionEvents.forEach(eventName =>
+      window.addEventListener(eventName, markUserInteraction, { passive: true })
+    );
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('beforeunload', handleUnload);
+    window.addEventListener('pagehide', handleUnload);
+
+    const heartbeatTimer = window.setInterval(() => {
+      void sendHeartbeat();
+    }, HEARTBEAT_INTERVAL_MS);
+
+    const inactivityTimer = window.setInterval(() => {
+      const active = getStoredActiveSession();
+      if (active && Date.now() - lastInteractionRef.current > INACTIVITY_TIMEOUT_MS) {
+        void closeActiveStudentSession(studentId, {
+          endedAtIso: new Date(lastInteractionRef.current).toISOString()
+        });
+      }
+    }, 15_000);
+
+    return () => {
+      isMounted = false;
+      interactionEvents.forEach(eventName =>
+        window.removeEventListener(eventName, markUserInteraction)
+      );
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('beforeunload', handleUnload);
+      window.removeEventListener('pagehide', handleUnload);
+      window.clearInterval(heartbeatTimer);
+      window.clearInterval(inactivityTimer);
+      void closeActiveStudentSession(studentId, { keepalive: true });
+    };
+  }, [currentUser?.id, currentUser?.role]);
 
   // Attendance Logic
   const markAttendance = async (groupId: string, studentId: string, date: string, status: AttendanceStatus) => {
@@ -779,9 +1071,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           quizzes,
           submissions,
           studentTokens,
+          onlineSessions,
           dataError,
           attendanceLoading,
           allUsers: accountUsers,
+          refreshOnlineSessions,
           markAttendance,
           updateAttendanceRecord,
           getStudentAttendanceStats,

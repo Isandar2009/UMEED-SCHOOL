@@ -10,6 +10,7 @@ import { Signup } from './components/auth/Signup';
 import { AcceptInvite } from './components/auth/AcceptInvite';
 import { ResetPassword } from './components/auth/ResetPassword';
 import { AccountSettings } from './components/common/AccountSettings';
+import { StudentOnlineActivity } from './components/common/StudentOnlineActivity';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 
 // Admin Components
@@ -80,6 +81,7 @@ export function App() {
                 <Route path="users" element={<AccountManagement />} />
                 <Route path="groups" element={<GroupManagement />} />
                 <Route path="attendance" element={<ManagerAttendance />} />
+                <Route path="online-activity" element={<StudentOnlineActivity />} />
                 <Route path="payments" element={<PaymentTracker />} />
                 <Route path="news" element={<NewsManager />} />
               </Route>
@@ -92,6 +94,7 @@ export function App() {
                 <Route path="dashboard" element={<TeacherDashboard />} />
                 <Route path="settings" element={<AccountSettings />} />
                 <Route path="attendance" element={<AttendanceTracker />} />
+                <Route path="online-activity" element={<StudentOnlineActivity />} />
                 <Route path="quizzes" element={<QuizEngine />} />
                 <Route path="resources" element={<ResourceManager />} />
               </Route>

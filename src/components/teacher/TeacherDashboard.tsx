@@ -10,7 +10,8 @@ import {
   ArrowRight,
   ShieldCheck,
   ChevronRight,
-  GraduationCap
+  GraduationCap,
+  Activity
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -121,6 +122,14 @@ export const TeacherDashboard: React.FC = () => {
                 <span className="truncate">{t('english_quiz_engine_btn')}</span>
               </Link>
             )}
+
+            <Link
+              to="/teacher/online-activity"
+              className="px-3.5 py-2.5 rounded-xl sm:rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-bold text-emerald-200 border border-emerald-500/35 flex items-center justify-center gap-2 transition-all hover:scale-[1.02] shadow-lg shadow-emerald-950/40 min-h-[42px]"
+            >
+              <Activity className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">{t('nav_online_activity')}</span>
+            </Link>
 
             <Link
               to="/teacher/resources"

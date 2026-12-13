@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { UserProfile, UserRole } from '../types';
 import { getAvatarIdFromUrl } from '../lib/avatars';
 import { INITIAL_USERS } from '../lib/mockData';
+import { closeActiveStudentSession } from '../lib/onlineSessions';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 
 interface AuthContextType {
@@ -360,6 +361,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    if (currentUser?.role === 'student') {
+      await closeActiveStudentSession(currentUser.id);
+    }
     const supabase = getSupabaseClient();
     if (supabase && isSupabaseConfigured()) {
       try {

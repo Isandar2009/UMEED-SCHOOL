@@ -1908,6 +1908,160 @@ export const translations = {
   exclusive_tutoring_description: {
     en: 'Book private IELTS Speaking or Writing feedback sessions with senior master teachers.',
     uz: 'Tajribali ustozlar bilan IELTS Speaking yoki Writing bo‘yicha individual mashg‘ulotlarni band qiling.'
+  },
+
+  // Student Online Activity & Presence Tracking
+  nav_online_activity: {
+    en: 'Online Activity',
+    uz: 'Online Faollik'
+  },
+  online_presence_live_badge: {
+    en: 'Live Presence Telemetry',
+    uz: 'Jonli Faollik Kuzatuvi'
+  },
+  online_scope_all: {
+    en: 'All Center Students',
+    uz: 'Barcha o‘quvchilar'
+  },
+  online_scope_assigned: {
+    en: 'Assigned Group Students',
+    uz: 'Biriktirilgan guruh o‘quvchilari'
+  },
+  online_activity_title: {
+    en: 'Student Online Activity & Sessions',
+    uz: 'O‘quvchilar Online Faolligi'
+  },
+  online_activity_subtitle: {
+    en: 'Track real-time online status, exact login-to-logout session durations, and daily/weekly platform engagement.',
+    uz: 'O‘quvchilarning hozirgi online holati, qachondan qachongacha tizimda bo‘lgani hamda kunlik va haftalik faolligini kuzating.'
+  },
+  refresh_activity: {
+    en: 'Refresh',
+    uz: 'Yangilash'
+  },
+  currently_online: {
+    en: 'Currently Online',
+    uz: 'Hozir Online'
+  },
+  of_total_students: {
+    en: 'of {total} students',
+    uz: '{total} nafar o‘quvchidan'
+  },
+  live_now_label: {
+    en: 'Live now',
+    uz: 'Jonli'
+  },
+  none_online_label: {
+    en: 'All offline',
+    uz: 'Hamma offline'
+  },
+  today_total_time: {
+    en: "Today's Total Time",
+    uz: 'Bugungi umumiy vaqt'
+  },
+  today_active_duration_desc: {
+    en: 'Combined active study duration today',
+    uz: 'Bugungi barcha sessiyalar yig‘indisi'
+  },
+  weekly_total_time: {
+    en: '7-Day Total Time',
+    uz: 'Haftalik umumiy vaqt'
+  },
+  last_7_days_desc: {
+    en: 'Total online engagement in the last 7 days',
+    uz: 'Oxirgi 7 kunlik jami online faollik'
+  },
+  today_sessions_count: {
+    en: "Today's Sessions",
+    uz: 'Bugungi sessiyalar'
+  },
+  recorded_logins_today: {
+    en: 'Tracked student sessions today',
+    uz: 'Bugun qayd etilgan sessiyalar'
+  },
+  heartbeat_active_label: {
+    en: '35s heartbeat',
+    uz: 'Jonli kuzatuv'
+  },
+  today_label: {
+    en: 'Today',
+    uz: 'Bugun'
+  },
+  weekly_label: {
+    en: '7 days',
+    uz: '7 kun'
+  },
+  last_7_days_label: {
+    en: 'Last 7 days',
+    uz: 'Oxirgi 7 kun'
+  },
+  all_time_label: {
+    en: 'All time',
+    uz: 'Barcha vaqt'
+  },
+  specific_date_label: {
+    en: 'Pick a date',
+    uz: 'Aniq sana'
+  },
+  all_groups_option: {
+    en: 'All groups',
+    uz: 'Barcha guruhlar'
+  },
+  student_sessions_roster: {
+    en: 'Student Presence & Session History',
+    uz: 'O‘quvchilar holati va sessiyalar tarixi'
+  },
+  no_matching_student_activity: {
+    en: 'No students match the selected filters.',
+    uz: 'Tanlangan filter bo‘yicha o‘quvchilar topilmadi.'
+  },
+  student_column: {
+    en: 'Student',
+    uz: 'O‘quvchi'
+  },
+  presence_status_column: {
+    en: 'Status & Current / Last Session',
+    uz: 'Holati va joriy / oxirgi sessiya'
+  },
+  today_time_column: {
+    en: 'Today',
+    uz: 'Bugun'
+  },
+  weekly_time_column: {
+    en: 'Last 7 Days',
+    uz: 'Haftalik'
+  },
+  sessions_history_column: {
+    en: 'Sessions History',
+    uz: 'Sessiyalar tarixi'
+  },
+  last_seen_label: {
+    en: 'Last seen',
+    uz: 'Oxirgi kirish'
+  },
+  sessions_count_badge: {
+    en: '{count} sessions',
+    uz: '{count} ta sessiya'
+  },
+  session_history_for: {
+    en: 'Session History: {name}',
+    uz: 'Sessiyalar tarixi: {name}'
+  },
+  selected_period_total: {
+    en: 'Period total',
+    uz: 'Tanlangan davr jami'
+  },
+  no_sessions_in_period: {
+    en: 'No online sessions recorded in this date range.',
+    uz: 'Bu davr uchun online sessiyalar qayd etilmagan.'
+  },
+  active_session_now: {
+    en: 'Active right now',
+    uz: 'Hozir saytda faol'
+  },
+  completed_session: {
+    en: 'Completed session',
+    uz: 'Yakunlangan sessiya'
   }
 } as const;
 
