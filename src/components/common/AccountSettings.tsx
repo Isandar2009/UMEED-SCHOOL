@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Eye, EyeOff, KeyRound, Languages, Save, ShieldCheck, UserRound } from 'lucide-react';
+import { Check, Eye, EyeOff, KeyRound, Languages, Mail, Save, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { AVATAR_OPTIONS, DEFAULT_AVATAR_ID, getAvatarDisplayUrl, getAvatarIdFromUrl, getAvatarUrl } from '../../lib/avatars';
 import { Badge } from './Badge';
 
 export const AccountSettings: React.FC = () => {
-  const { currentUser, updateMyProfile, updateMyPassword } = useAuth();
+  const { currentUser, updateMyProfile, updateMyEmail, updateMyPassword } = useAuth();
   const { language, setLanguage, t } = useLanguage();
   const navigate = useNavigate();
   const currentAvatar = currentUser?.avatar_url || '';
@@ -17,6 +17,7 @@ export const AccountSettings: React.FC = () => {
   );
   const [fullName, setFullName] = useState(currentUser?.full_name || '');
   const [selectedAvatarId, setSelectedAvatarId] = useState(initialAvatar);
+  const [email, setEmail] = useState(currentUser?.email || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -24,8 +25,11 @@ export const AccountSettings: React.FC = () => {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailNotice, setEmailNotice] = useState<string | null>(null);
   const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingEmail, setSavingEmail] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
   if (!currentUser) return null;
@@ -85,6 +89,24 @@ export const AccountSettings: React.FC = () => {
   };
 
   const copy = language === 'uz';
+  const canUpdateEmail = currentUser.role === 'admin' || currentUser.role === 'teacher';
+
+  const handleEmailSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSavingEmail(true);
+    setEmailError(null);
+    setEmailNotice(null);
+    try {
+      await updateMyEmail(email);
+      setEmailNotice(copy
+        ? 'Tasdiqlash xati yangi email manzilingizga yuborildi. Manzil tasdiqlangach, profilingiz yangilanadi.'
+        : 'A confirmation email was sent to your new address. Your profile will sync after you confirm it.');
+    } catch (error) {
+      setEmailError(error instanceof Error ? error.message : 'Could not update email address.');
+    } finally {
+      setSavingEmail(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 animate-fadeIn">
@@ -163,6 +185,44 @@ export const AccountSettings: React.FC = () => {
           </div>
         </form>
       </section>
+
+      {canUpdateEmail && (
+        <section className="glass-panel rounded-2xl border border-slate-800 p-5 sm:p-7">
+          <div className="mb-5 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/10 text-sky-400"><Mail className="h-5 w-5" /></div>
+            <div>
+              <h2 className="text-sm font-bold text-white">{copy ? 'Email manzili' : 'Email Address'}</h2>
+              <p className="text-xs text-slate-500">{copy ? 'Hisobingiz email manzilini yangilang.' : 'Update the email address for your account.'}</p>
+            </div>
+          </div>
+
+          <form onSubmit={event => void handleEmailSubmit(event)} className="space-y-4">
+            <label className="block text-xs font-semibold text-slate-300">
+              {copy ? 'Yangi email manzili' : 'New email address'}
+              <input
+                required
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                value={email}
+                onChange={event => {
+                  setEmail(event.target.value);
+                  setEmailError(null);
+                  setEmailNotice(null);
+                }}
+                className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+              />
+            </label>
+            {emailError && <p role="alert" className="text-xs text-rose-400">{emailError}</p>}
+            {emailNotice && <p role="status" className="text-xs text-emerald-400">{emailNotice}</p>}
+            <div className="flex justify-end">
+              <button disabled={savingEmail} type="submit" className="inline-flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-600/15 px-4 py-2.5 text-xs font-semibold text-sky-300 hover:bg-sky-600/25 disabled:opacity-60">
+                <Mail className="h-4 w-4" />{savingEmail ? (copy ? 'Yangilanmoqda...' : 'Updating...') : (copy ? 'Emailni yangilash' : 'Update email')}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       <section className="glass-panel rounded-2xl border border-slate-800 p-5 sm:p-7">
         <div className="mb-5 flex items-center justify-between gap-3">

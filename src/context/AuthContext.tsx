@@ -19,6 +19,7 @@ interface AuthContextType {
   deleteAccount: (id: string) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   updateMyProfile: (updates: { full_name: string; avatar_url: string }) => Promise<void>;
+  updateMyEmail: (email: string) => Promise<void>;
   updateMyPassword: (password: string, currentPassword: string) => Promise<void>;
 }
 
@@ -109,6 +110,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? { ...user, full_name: fullName, avatar_url: updates.avatar_url }
       : user));
     setCurrentUser(user => user ? { ...user, full_name: fullName, avatar_url: updates.avatar_url } : user);
+  };
+
+  const updateMyEmail = async (email: string) => {
+    if (!currentUser) throw new Error('Sign in to update your email address.');
+    if (currentUser.role !== 'admin' && currentUser.role !== 'teacher') {
+      throw new Error('Only managers and teachers can update their email address.');
+    }
+
+    const newEmail = email.trim().toLowerCase();
+    if (newEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      throw new Error('Enter a valid email address.');
+    }
+    if (newEmail === currentUser.email.toLowerCase()) {
+      throw new Error('Enter a different email address.');
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase || !isSupabaseConfigured()) {
+      throw new Error('Supabase is not configured. Connect the production database first.');
+    }
+    const { error } = await supabase.auth.updateUser({ email: newEmail });
+    if (error) throw new Error(`Could not update email address: ${error.message}`);
   };
 
   const updateMyPassword = async (password: string, currentPassword: string) => {
@@ -392,6 +415,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deleteAccount,
         sendPasswordReset,
         updateMyProfile,
+        updateMyEmail,
         updateMyPassword
       }}
     >
