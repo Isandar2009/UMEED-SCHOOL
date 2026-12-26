@@ -111,6 +111,9 @@
         title TEXT NOT NULL,
         content TEXT NOT NULL,
         image_url TEXT,
+        expires_at TIMESTAMP WITH TIME ZONE,
+        notification_duration_seconds INTEGER
+            CHECK (notification_duration_seconds IS NULL OR notification_duration_seconds BETWEEN 5 AND 120),
         published_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
     );
