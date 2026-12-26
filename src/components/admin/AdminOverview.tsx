@@ -24,7 +24,7 @@ import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { formatDate } from '../../lib/date';
 import { formatGroupSchedule, getGroupSchedule } from '../../lib/groupSchedule';
-import { getPaymentSummary } from '../../lib/payments';
+import { getPaymentSummary, getPaymentsForStudents } from '../../lib/payments';
 import { getAttendancePercentage, toDateKey } from '../../lib/attendance';
 import { StatCard } from '../common/StatCard';
 import { Link } from 'react-router-dom';
@@ -33,12 +33,18 @@ import { isSessionEffectivelyOnline } from '../../lib/onlineSessions';
 export const AdminOverview: React.FC = () => {
   const { allUsers, groups, studentTokens, payments, news, quizzes, submissions, enrollments, attendance, attendanceLoading, onlineSessions } = useData();
   const { t, language } = useLanguage();
+  const students = allUsers.filter(u => u.role === 'student' && u.is_active !== false);
+  const studentIds = new Set(students.map(student => student.id));
+  const studentEnrollments = enrollments.filter(enrollment => studentIds.has(enrollment.student_id));
+  const studentSubmissions = submissions.filter(submission => studentIds.has(submission.student_id));
+  const studentPayments = getPaymentsForStudents(payments, studentIds);
   const liveOnlineStudentsCount = new Set(
-    onlineSessions.filter(s => isSessionEffectivelyOnline(s)).map(s => s.student_id)
+    onlineSessions
+      .filter(session => studentIds.has(session.student_id) && isSessionEffectivelyOnline(session))
+      .map(session => session.student_id)
   ).size;
 
   // User metrics
-  const students = allUsers.filter(u => u.role === 'student');
   const teachers = allUsers.filter(u => u.role === 'teacher');
   const assistants = allUsers.filter(u => u.role === 'teacher_assistant');
   const totalStudents = students.length;
@@ -46,8 +52,8 @@ export const AdminOverview: React.FC = () => {
   const totalGroups = groups.length;
 
   // Calculate total distributed tokens
-  const totalTokensDistributed = Object.values(studentTokens).reduce(
-    (acc, curr) => acc + curr,
+  const totalTokensDistributed = students.reduce(
+    (total, student) => total + (studentTokens[student.id] || 0),
     0
   );
 
@@ -71,12 +77,14 @@ export const AdminOverview: React.FC = () => {
 
   const today = new Date();
   const todayKey = toDateKey(today);
-  const todayAttendance = attendance.filter(record => record.date === todayKey);
+  const todayAttendance = attendance.filter(
+    record => record.date === todayKey && studentIds.has(record.student_id)
+  );
   const todayPresent = todayAttendance.filter(record => record.status === 'present').length;
   const todayAbsent = todayAttendance.filter(record => record.status === 'absent').length;
 
   // Payment statistics & amounts
-  const paymentSummary = getPaymentSummary(payments, today);
+  const paymentSummary = getPaymentSummary(studentPayments, today);
   const {
     totalCount: totalPayments,
     paidCount,
@@ -235,7 +243,7 @@ export const AdminOverview: React.FC = () => {
           subtext={t('stat_classes_in_session')}
           icon={FolderTree}
           color="cyan"
-          trend={t('enrolled_count_label', { count: enrollments.length })}
+          trend={t('enrolled_count_label', { count: studentEnrollments.length })}
           trendUp={true}
         />
 
@@ -507,7 +515,7 @@ export const AdminOverview: React.FC = () => {
               <div className="flex items-center justify-between text-xs pt-2.5 border-t border-slate-800/80">
                 <span className="text-slate-400 font-medium">{t('total_quiz_submissions')}</span>
                 <span className="text-cyan-300 font-bold">
-                  {t('tests_count_label', { count: submissions.length })}
+                  {t('tests_count_label', { count: studentSubmissions.length })}
                 </span>
               </div>
             </div>
@@ -560,7 +568,7 @@ export const AdminOverview: React.FC = () => {
               ) : (
                 groups.slice(0, 5).map(group => {
                   const courseStyle = courseColors[group.course_name || 'English'] || courseColors.English;
-                  const groupStudentsCount = enrollments.filter(e => e.group_id === group.id).length || group.student_count || 0;
+                  const groupStudentsCount = studentEnrollments.filter(enrollment => enrollment.group_id === group.id).length;
 
                   return (
                     <div

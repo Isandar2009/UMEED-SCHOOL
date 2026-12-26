@@ -16,6 +16,11 @@ export interface StudentPaymentNoticeState {
   paidAmount?: number;
 }
 
+export const getPaymentsForStudents = (
+  payments: readonly PaymentRecord[],
+  studentIds: ReadonlySet<string>
+): PaymentRecord[] => payments.filter(payment => studentIds.has(payment.student_id));
+
 export const getPaymentStatus = (
   payment: PaymentRecord,
   today = new Date()

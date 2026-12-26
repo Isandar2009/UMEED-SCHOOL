@@ -19,7 +19,7 @@ import { Badge } from '../common/Badge';
 import { StatCard } from '../common/StatCard';
 import { PaymentRecord, PaymentStatus, UserProfile } from '../../types';
 import { formatDate } from '../../lib/date';
-import { getPaymentStatus, getPaymentSummary } from '../../lib/payments';
+import { getPaymentStatus, getPaymentSummary, getPaymentsForStudents } from '../../lib/payments';
 
 type PaymentTableRow =
   | {
@@ -68,6 +68,7 @@ export const PaymentTracker: React.FC = () => {
   const [initialStatus, setInitialStatus] = useState<PaymentStatus>('pending');
 
   const students = allUsers.filter(u => u.role === 'student' && u.is_active !== false);
+  const studentPayments = getPaymentsForStudents(payments, new Set(students.map(student => student.id)));
 
   const availableGroups = selectedCourseId
     ? groups.filter(g => g.course_id === selectedCourseId)
@@ -126,7 +127,7 @@ export const PaymentTracker: React.FC = () => {
     const studentGroups = getStudentGroups(student.id);
     const courseLabels = [...new Set(studentGroups.map(group => courseName(group.course_name)))];
     const groupLabels = [...new Set(studentGroups.map(group => group.name))];
-    const invoiceRows = payments.filter(payment =>
+    const invoiceRows = studentPayments.filter(payment =>
       payment.student_id === student.id && (filter === 'all' || getPaymentStatus(payment, today) === filter)
     );
     const details = {
@@ -153,7 +154,7 @@ export const PaymentTracker: React.FC = () => {
     setIsAddModalOpen(true);
   };
 
-  const paymentSummary = getPaymentSummary(payments, today);
+  const paymentSummary = getPaymentSummary(studentPayments, today);
   const {
     totalCount,
     totalAmount,

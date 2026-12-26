@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PaymentRecord } from '../types';
-import { getPaymentStatus, getPaymentSummary } from './payments';
+import { getPaymentStatus, getPaymentSummary, getPaymentsForStudents } from './payments';
 
 const createPayment = (status: PaymentRecord['status'], due_date: string): PaymentRecord => ({
   id: 'payment-1',
@@ -28,6 +28,18 @@ describe('getPaymentStatus', () => {
 
   it('keeps an already paid payment paid after its due date', () => {
     expect(getPaymentStatus(createPayment('paid', '2026-11-05'), today)).toBe('paid');
+  });
+});
+
+describe('getPaymentsForStudents', () => {
+  it('excludes payment records that are not linked to current student profiles', () => {
+    const payments = [
+      createPayment('paid', '2026-11-05'),
+      { ...createPayment('pending', '2026-11-06'), id: 'payment-2', student_id: 'missing-student' }
+    ];
+
+    expect(getPaymentsForStudents(payments, new Set(['student-1']))).toEqual([payments[0]]);
+    expect(getPaymentsForStudents(payments, new Set())).toEqual([]);
   });
 });
 
