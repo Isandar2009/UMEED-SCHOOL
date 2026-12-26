@@ -2,6 +2,7 @@ import React from 'react';
 import { Navbar } from './Navbar';
 import { Sidebar } from './Sidebar';
 import { MobileBottomNav } from './MobileBottomNav';
+import { NewsNotifications } from './NewsNotifications';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="relative flex min-h-[100dvh] flex-col bg-[#030712] text-slate-100 selection:bg-indigo-500/40 selection:text-indigo-200 lg:h-[100dvh] lg:min-h-0 lg:overflow-hidden overflow-x-hidden w-full max-w-full">
@@ -14,6 +15,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     <div className="pointer-events-none fixed inset-0 bg-spatial-grid opacity-35" />
 
     <Navbar />
+    <NewsNotifications />
 
     <div className="relative z-10 mx-auto flex w-full max-w-7xl min-w-0 flex-1 lg:h-[calc(100dvh-4rem)] lg:min-h-0 lg:overflow-hidden">
       <Sidebar />

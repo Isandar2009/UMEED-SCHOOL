@@ -85,6 +85,8 @@ export interface NewsItem {
   title: string;
   content: string;
   image_url?: string;
+  expires_at?: string | null;
+  notification_duration_seconds?: number | null;
   published_by?: string;
   author_name?: string;
   created_at: string;

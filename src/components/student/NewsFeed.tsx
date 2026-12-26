@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   Calendar,
@@ -17,8 +17,23 @@ export const NewsFeed: React.FC = () => {
   const { t, language } = useLanguage();
   const [search, setSearch] = useState('');
   const [selectedArticle, setSelectedArticle] = useState<NewsItem | null>(null);
+  const [currentTime, setCurrentTime] = useState(Date.now());
 
-  const filteredNews = news.filter(
+  useEffect(() => {
+    const nextExpiration = news
+      .map(item => item.expires_at ? Date.parse(item.expires_at) : Number.POSITIVE_INFINITY)
+      .filter(expiration => expiration > currentTime)
+      .sort((left, right) => left - right)[0];
+    if (!Number.isFinite(nextExpiration)) return;
+
+    const timer = window.setTimeout(
+      () => setCurrentTime(Date.now()),
+      Math.max(0, nextExpiration - Date.now())
+    );
+    return () => window.clearTimeout(timer);
+  }, [news, currentTime]);
+
+  const filteredNews = news.filter(item => !item.expires_at || Date.parse(item.expires_at) > currentTime).filter(
     n =>
       n.title.toLowerCase().includes(search.toLowerCase()) ||
       n.content.toLowerCase().includes(search.toLowerCase())

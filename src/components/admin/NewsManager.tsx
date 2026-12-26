@@ -17,6 +17,11 @@ import { useLanguage } from '../../context/LanguageContext';
 import { NewsItem } from '../../types';
 import { formatDate } from '../../lib/date';
 
+const toLocalDateTimeInput = (value: string | Date) => {
+  const date = value instanceof Date ? value : new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+
 export const NewsManager: React.FC = () => {
   const { news, addNews, editNews, deleteNews } = useData();
   const { currentUser } = useAuth();
@@ -28,15 +33,22 @@ export const NewsManager: React.FC = () => {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [expiresAt, setExpiresAt] = useState('');
+  const [notificationDuration, setNotificationDuration] = useState('10');
   const [isPinned, setIsPinned] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const copy = language === 'uz';
 
   const openCreateModal = () => {
     setEditingItem(null);
     setTitle('');
     setContent('');
     setImageUrl('https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=800&auto=format&fit=crop&q=80');
+    const defaultExpiry = new Date();
+    defaultExpiry.setDate(defaultExpiry.getDate() + 7);
+    setExpiresAt(toLocalDateTimeInput(defaultExpiry));
+    setNotificationDuration('10');
     setIsPinned(false);
     setIsModalOpen(true);
   };
@@ -46,6 +58,8 @@ export const NewsManager: React.FC = () => {
     setTitle(item.title);
     setContent(item.content);
     setImageUrl(item.image_url || '');
+    setExpiresAt(item.expires_at ? toLocalDateTimeInput(item.expires_at) : '');
+    setNotificationDuration(String(item.notification_duration_seconds ?? 10));
     setIsPinned(item.is_pinned || false);
     setIsModalOpen(true);
   };
@@ -55,12 +69,25 @@ export const NewsManager: React.FC = () => {
     if (!title || !content) return;
 
     setErrorMsg(null);
+    const expiration = new Date(expiresAt);
+    const durationSeconds = Number(notificationDuration);
+    if (!expiresAt || !Number.isFinite(expiration.getTime()) || expiration.getTime() <= Date.now()) {
+      setErrorMsg(copy ? 'E’lonning tugash vaqti kelajakda bo‘lishi kerak.' : 'The announcement expiration must be in the future.');
+      return;
+    }
+    if (!Number.isInteger(durationSeconds) || durationSeconds < 5 || durationSeconds > 120) {
+      setErrorMsg(copy ? 'Bildirishnoma 5–120 soniya oralig‘ida bo‘lishi kerak.' : 'Notification duration must be between 5 and 120 seconds.');
+      return;
+    }
+
     try {
       if (editingItem) {
         await editNews(editingItem.id, {
           title,
           content,
           image_url: imageUrl,
+          expires_at: expiration.toISOString(),
+          notification_duration_seconds: durationSeconds,
           is_pinned: isPinned
         });
         setSuccessMsg(t('announcement_updated'));
@@ -69,6 +96,8 @@ export const NewsManager: React.FC = () => {
           title,
           content,
           image_url: imageUrl,
+          expires_at: expiration.toISOString(),
+          notification_duration_seconds: durationSeconds,
           published_by: currentUser?.id,
           author_name: currentUser?.full_name || t('administration_name'),
           is_pinned: isPinned
@@ -172,6 +201,11 @@ export const NewsManager: React.FC = () => {
                   <span>•</span>
                   <span className="text-slate-300 font-semibold">{item.author_name || t('admin_author_name')}</span>
                 </div>
+                {item.expires_at && (
+                  <p className="mb-2 text-[10px] text-slate-500">
+                    {copy ? 'Tugash vaqti:' : 'Expires:'} {new Date(item.expires_at).toLocaleString(copy ? 'uz-UZ' : 'en-US')}
+                  </p>
+                )}
 
                 <h3 className="text-base font-black text-white line-clamp-2 leading-snug tracking-tight">
                   {item.title}
@@ -255,6 +289,42 @@ export const NewsManager: React.FC = () => {
                 <p className="text-[11px] text-slate-500 mt-1">
                   {t('optional_image_url')}
                 </p>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="announcement-expires-at" className="block text-xs font-bold text-slate-300 mb-1.5">
+                    {copy ? 'E’lon qachongacha ko‘rinsin?' : 'Show announcement until'}
+                  </label>
+                  <input
+                    id="announcement-expires-at"
+                    type="datetime-local"
+                    min={toLocalDateTimeInput(new Date())}
+                    value={expiresAt}
+                    onChange={event => setExpiresAt(event.target.value)}
+                    className="w-full px-3 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-indigo-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="announcement-notification-duration" className="block text-xs font-bold text-slate-300 mb-1.5">
+                    {copy ? 'Bildirishnoma davomiyligi (soniya)' : 'Notification duration (seconds)'}
+                  </label>
+                  <input
+                    id="announcement-notification-duration"
+                    type="number"
+                    min={5}
+                    max={120}
+                    step={1}
+                    value={notificationDuration}
+                    onChange={event => setNotificationDuration(event.target.value)}
+                    className="w-full px-3 py-2.5 rounded-2xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-indigo-500"
+                    required
+                  />
+                  <p className="mt-1 text-[10px] text-slate-500">
+                    {copy ? '5 dan 120 soniyagacha' : 'Between 5 and 120 seconds'}
+                  </p>
+                </div>
               </div>
 
               <div>

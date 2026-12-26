@@ -47,6 +47,7 @@ interface DataContextType {
   attendance: AttendanceRecord[];
   payments: PaymentRecord[];
   news: NewsItem[];
+  pendingNewsNotifications: NewsItem[];
   resources: ResourceItem[];
   quizzes: Quiz[];
   submissions: QuizSubmission[];
@@ -76,6 +77,7 @@ interface DataContextType {
   addNews: (item: Omit<NewsItem, 'id' | 'created_at'>) => Promise<void>;
   editNews: (id: string, updates: Partial<NewsItem>) => Promise<void>;
   deleteNews: (id: string) => Promise<void>;
+  dismissNewsNotification: (id: string) => void;
 
   // Resource actions
   addResource: (item: Omit<ResourceItem, 'id' | 'created_at'>) => Promise<void>;
@@ -163,6 +165,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [news, setNews] = useState<NewsItem[]>(() =>
     getStoredItem(STORAGE_KEYS.news, INITIAL_NEWS)
   );
+  const [pendingNewsNotifications, setPendingNewsNotifications] = useState<NewsItem[]>([]);
+  const queuedNewsNotificationIds = useRef(new Set<string>());
   const [resources, setResources] = useState<ResourceItem[]>(() =>
     getStoredItem(STORAGE_KEYS.resources, INITIAL_RESOURCES)
   );
@@ -293,6 +297,118 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void loadSchoolData();
     return () => { active = false; };
   }, [currentUser, accountUsers]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setPendingNewsNotifications([]);
+      queuedNewsNotificationIds.current.clear();
+      return;
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase || !isSupabaseConfigured()) return;
+
+    let active = true;
+    const userId = currentUser.id;
+    queuedNewsNotificationIds.current.clear();
+    setPendingNewsNotifications([]);
+
+    const queueNotification = async (item: NewsItem) => {
+      const expiresAt = item.expires_at ? Date.parse(item.expires_at) : Number.POSITIVE_INFINITY;
+      if (
+        !active ||
+        item.published_by === userId ||
+        !item.notification_duration_seconds ||
+        item.notification_duration_seconds < 5 ||
+        expiresAt <= Date.now() ||
+        queuedNewsNotificationIds.current.has(item.id)
+      ) return;
+
+      queuedNewsNotificationIds.current.add(item.id);
+      const { data, error } = await supabase
+        .from('news_notification_receipts')
+        .upsert(
+          { user_id: userId, news_id: item.id },
+          { onConflict: 'user_id,news_id', ignoreDuplicates: true }
+        )
+        .select('news_id');
+      if (error) {
+        queuedNewsNotificationIds.current.delete(item.id);
+        throw new Error(`Could not save news notification: ${error.message}`);
+      }
+      if (active && data?.length) {
+        setPendingNewsNotifications(items => items.some(entry => entry.id === item.id)
+          ? items
+          : [...items, item]);
+      }
+    };
+
+    const loadPendingNotifications = async () => {
+      const now = new Date().toISOString();
+      const { data: announcements, error: announcementsError } = await supabase
+        .from('news')
+        .select('*')
+        .not('notification_duration_seconds', 'is', null)
+        .or(`expires_at.is.null,expires_at.gt.${now}`)
+        .order('created_at', { ascending: true });
+      if (announcementsError) throw new Error(`Could not load news notifications: ${announcementsError.message}`);
+      if (!announcements?.length) return;
+
+      const items = announcements as NewsItem[];
+      const { data: receipts, error: receiptsError } = await supabase
+        .from('news_notification_receipts')
+        .select('news_id')
+        .eq('user_id', userId)
+        .in('news_id', items.map(item => item.id));
+      if (receiptsError) throw new Error(`Could not load notification history: ${receiptsError.message}`);
+
+      const receivedIds = new Set((receipts || []).map(receipt => receipt.news_id));
+      for (const item of items) {
+        if (!receivedIds.has(item.id)) {
+          await queueNotification({
+            ...item,
+            author_name: accountUsers.find(user => user.id === item.published_by)?.full_name || 'Administration'
+          });
+        }
+      }
+    };
+
+    const reportNotificationError = (error: unknown) => {
+      console.error('Could not deliver a news notification:', error);
+      if (active) {
+        setDataError(error instanceof Error ? error.message : 'Could not deliver a news notification.');
+      }
+    };
+
+    const channel = supabase
+      .channel(`news-notifications-${userId}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'news'
+      }, payload => {
+        const inserted = payload.new as NewsItem;
+        const item = {
+          ...inserted,
+          author_name: accountUsers.find(user => user.id === inserted.published_by)?.full_name || 'Administration',
+          is_pinned: inserted.is_pinned || false
+        };
+        setNews(current => current.some(entry => entry.id === item.id)
+          ? current
+          : [item, ...current]);
+        void queueNotification(item).catch(reportNotificationError);
+      })
+      .subscribe();
+
+    void loadPendingNotifications().catch(reportNotificationError);
+
+    return () => {
+      active = false;
+      queuedNewsNotificationIds.current.clear();
+      void supabase.removeChannel(channel);
+    };
+  }, [currentUser?.id]);
+
 
   // Refresh student online sessions from Supabase (with automatic stale session cleanup)
   const refreshOnlineSessions = useCallback(async () => {
@@ -710,6 +826,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           title: item.title,
           content: item.content,
           image_url: item.image_url || null,
+          expires_at: item.expires_at || null,
+          notification_duration_seconds: item.notification_duration_seconds ?? null,
           published_by: item.published_by || currentUser?.id || null,
           is_pinned: item.is_pinned || false
         });
@@ -1049,6 +1167,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return studentTokens[studentId] || 0;
   };
 
+  const dismissNewsNotification = useCallback((id: string) => {
+    setPendingNewsNotifications(items => items.filter(item => item.id !== id));
+  }, []);
+
   return (
     <>
       {dataError && (
@@ -1067,6 +1189,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           attendance,
           payments,
           news,
+          pendingNewsNotifications,
           resources,
           quizzes,
           submissions,
@@ -1084,6 +1207,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           addNews,
           editNews,
           deleteNews,
+          dismissNewsNotification,
           addResource,
           deleteResource,
           addQuiz,
