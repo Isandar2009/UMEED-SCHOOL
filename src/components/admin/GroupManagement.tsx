@@ -10,17 +10,22 @@ import {
   Sparkles,
   ChevronRight,
   Clock,
-  GraduationCap
+  GraduationCap,
+  Pencil,
+  Trash2
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { formatGroupSchedule, getGroupSchedule } from '../../lib/groupSchedule';
+import { confirmMutation } from '../../lib/confirmMutation';
+import { Group } from '../../types';
 
 export const GroupManagement: React.FC = () => {
-  const { courses, groups, allUsers, createGroup, enrollments } = useData();
-  const { t } = useLanguage();
+  const { courses, groups, allUsers, createGroup, updateGroup, deleteGroup, enrollments } = useData();
+  const { t, language } = useLanguage();
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<Group | null>(null);
   const [courseId, setCourseId] = useState(courses[0]?.id || '');
   const [teacherId, setTeacherId] = useState('');
   const [name, setName] = useState('');
@@ -79,6 +84,31 @@ export const GroupManagement: React.FC = () => {
       : [...current, day].sort((first, second) => first - second));
   };
 
+  const openCreateModal = () => {
+    setEditingGroup(null);
+    setCourseId(courses[0]?.id || '');
+    setTeacherId('');
+    setName('');
+    setScheduleDays([]);
+    setScheduleStartTime('');
+    setScheduleEndTime('');
+    setErrorMsg(null);
+    setIsCreateModalOpen(true);
+  };
+
+  const openEditModal = (group: Group) => {
+    const schedule = getGroupSchedule(group);
+    setEditingGroup(group);
+    setCourseId(group.course_id);
+    setTeacherId(group.teacher_id || '');
+    setName(group.name);
+    setScheduleDays(schedule?.days || []);
+    setScheduleStartTime(schedule?.startTime || '');
+    setScheduleEndTime(schedule?.endTime || '');
+    setErrorMsg(null);
+    setIsCreateModalOpen(true);
+  };
+
   const formatSchedule = (group: (typeof groups)[number]) => {
     if (!getGroupSchedule(group)) {
       return t('schedule_legacy_fallback', { schedule: group.schedule });
@@ -113,9 +143,9 @@ export const GroupManagement: React.FC = () => {
     }
   };
 
-  const handleCreateGroup = async (e: React.FormEvent) => {
+  const handleSaveGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !courseId || !scheduleStartTime || !scheduleEndTime) return;
+    if (!name.trim() || !courseId || !scheduleStartTime || !scheduleEndTime) return;
     if (!scheduleDays.length) {
       setErrorMsg(t('select_schedule_days'));
       return;
@@ -125,27 +155,53 @@ export const GroupManagement: React.FC = () => {
       return;
     }
 
+    if (!confirmMutation(language, 'save', name.trim())) return;
     setErrorMsg(null);
     try {
-      await createGroup({
+      const groupData = {
         course_id: courseId,
         teacher_id: teacherId,
-        name,
+        name: name.trim(),
         schedule: `${scheduleDays.join(',')} • ${scheduleStartTime}-${scheduleEndTime}`,
         schedule_days: scheduleDays,
         schedule_start_time: scheduleStartTime,
         schedule_end_time: scheduleEndTime
-      });
+      };
+      if (editingGroup) {
+        await updateGroup(editingGroup.id, groupData);
+        setSuccessMsg(t('group_updated_successfully', { name: name.trim() }));
+      } else {
+        await createGroup(groupData);
+        setSuccessMsg(t('group_created_successfully', { name: name.trim() }));
+      }
 
-      setSuccessMsg(t('group_created_successfully', { name }));
       setIsCreateModalOpen(false);
+      setEditingGroup(null);
       setName('');
       setScheduleDays([]);
       setScheduleStartTime('');
       setScheduleEndTime('');
       setTimeout(() => setSuccessMsg(null), 3000);
     } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : t('group_create_failed'));
+      setErrorMsg(error instanceof Error
+        ? error.message
+        : t(editingGroup ? 'group_update_failed' : 'group_create_failed'));
+    }
+  };
+
+  const handleDeleteGroup = async (group: Group) => {
+    const consequence = language === 'uz'
+      ? 'Guruhga biriktirilgan o‘quvchilar, davomat, dars materiallari va testlar ham o‘chiriladi.'
+      : 'Enrolled students, attendance, lesson materials, and quizzes in this group will also be deleted.';
+    if (!confirmMutation(language, 'delete', group.name, consequence)) return;
+
+    setErrorMsg(null);
+    try {
+      await deleteGroup(group.id);
+      setSuccessMsg(t('group_deleted_successfully', { name: group.name }));
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : t('group_delete_failed'));
     }
   };
 
@@ -174,7 +230,7 @@ export const GroupManagement: React.FC = () => {
           </div>
 
           <button
-            onClick={() => setIsCreateModalOpen(true)}
+            onClick={openCreateModal}
             className="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white shadow-lg shadow-indigo-600/30 flex items-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] self-start sm:self-auto shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -291,7 +347,27 @@ export const GroupManagement: React.FC = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     {t('active_session')}
                   </span>
-                  <span className="text-[11px] font-mono text-slate-500">ID: {group.id.slice(0, 8)}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono text-slate-500">ID: {group.id.slice(0, 8)}</span>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(group)}
+                      title={t('edit_group')}
+                      aria-label={t('edit_group')}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 text-slate-400 hover:border-indigo-500/40 hover:text-indigo-300"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteGroup(group)}
+                      title={t('delete_group')}
+                      aria-label={t('delete_group')}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 text-slate-400 hover:border-rose-500/40 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -299,14 +375,14 @@ export const GroupManagement: React.FC = () => {
         </div>
       </div>
 
-      {/* Create Group Modal */}
+      {/* Create/Edit Group Modal */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
           <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-6 sm:p-7 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Plus className="w-4 h-4 text-indigo-400" />
-                {t('create_new_course_group')}
+                {editingGroup ? <Pencil className="w-4 h-4 text-indigo-400" /> : <Plus className="w-4 h-4 text-indigo-400" />}
+                {editingGroup ? t('edit_group') : t('create_new_course_group')}
               </h3>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
@@ -316,7 +392,7 @@ export const GroupManagement: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={event => void handleCreateGroup(event)} className="mt-5 space-y-4">
+            <form onSubmit={event => void handleSaveGroup(event)} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1.5">
                   {t('core_course_subject')}
@@ -419,7 +495,7 @@ export const GroupManagement: React.FC = () => {
                   type="submit"
                   className="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white shadow-lg shadow-indigo-600/30 transition-all hover:scale-[1.02]"
                 >
-                  {t('create_group_action')}
+                  {editingGroup ? t('save_changes') : t('create_group_action')}
                 </button>
               </div>
             </form>

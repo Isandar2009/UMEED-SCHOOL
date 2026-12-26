@@ -11,6 +11,7 @@ import { useData } from '../../context/DataContext';
 import { TranslationKey, useLanguage } from '../../context/LanguageContext';
 import { AttendanceRecord, AttendanceStatus, Group } from '../../types';
 import { formatDate } from '../../lib/date';
+import { confirmMutation } from '../../lib/confirmMutation';
 import {
   AttendanceRange,
   escapeCsvCell,
@@ -139,6 +140,7 @@ export const ManagerAttendance: React.FC = () => {
   const saveCorrection = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!editingRecord) return;
+    if (!confirmMutation(language, 'save', `${editingRecord.student_name || ''} · ${formatAttendanceDate(editingRecord.date)}`)) return;
     setSaveError('');
     setIsSaving(true);
     try {

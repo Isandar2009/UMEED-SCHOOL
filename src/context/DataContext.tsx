@@ -97,6 +97,11 @@ interface DataContextType {
   enrollStudentInGroup: (groupId: string, studentId: string) => Promise<void>;
   unenrollStudentFromGroup: (groupId: string, studentId: string) => Promise<void>;
   createGroup: (group: Omit<Group, 'id' | 'created_at' | 'student_count'>) => Promise<void>;
+  updateGroup: (
+    groupId: string,
+    updates: Pick<Group, 'course_id' | 'teacher_id' | 'name' | 'schedule' | 'schedule_days' | 'schedule_start_time' | 'schedule_end_time'>
+  ) => Promise<void>;
+  deleteGroup: (groupId: string) => Promise<void>;
   assignTeacherToGroup: (groupId: string, teacherId: string) => Promise<void>;
   assignAssistantToGroup: (groupId: string, assistantId: string, enabled: boolean) => Promise<void>;
 
@@ -1080,6 +1085,58 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updateGroup = async (
+    groupId: string,
+    updates: Pick<Group, 'course_id' | 'teacher_id' | 'name' | 'schedule' | 'schedule_days' | 'schedule_start_time' | 'schedule_end_time'>
+  ) => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isSupabaseConfigured()) {
+      throw new Error('Supabase is not configured. Connect the production database first.');
+    }
+    const { data, error } = await supabase.from('groups').update({
+      course_id: updates.course_id,
+      teacher_id: updates.teacher_id || null,
+      name: updates.name,
+      schedule: updates.schedule,
+      schedule_days: updates.schedule_days,
+      schedule_start_time: updates.schedule_start_time,
+      schedule_end_time: updates.schedule_end_time
+    }).eq('id', groupId).select('*').single();
+    if (error) throw new Error(`Could not update group: ${error.message}`);
+    if (!data) throw new Error('Could not update group: no record returned.');
+
+    const course = courses.find(item => item.id === updates.course_id);
+    const teacher = accountUsers.find(user => user.id === updates.teacher_id);
+    setGroups(prev => prev.map(group => group.id === groupId
+      ? {
+          ...group,
+          ...data,
+          course_name: course?.name,
+          teacher_id: updates.teacher_id || '',
+          teacher_name: teacher?.full_name,
+          assistant_ids: data.assistant_ids || group.assistant_ids || []
+        }
+      : group));
+  };
+
+  const deleteGroup = async (groupId: string) => {
+    const supabase = getSupabaseClient();
+    if (!supabase || !isSupabaseConfigured()) {
+      throw new Error('Supabase is not configured. Connect the production database first.');
+    }
+    const quizIds = new Set(quizzes.filter(quiz => quiz.group_id === groupId).map(quiz => quiz.id));
+    const { data, error } = await supabase.from('groups')
+      .delete().eq('id', groupId).select('id').single();
+    if (error) throw new Error(`Could not delete group: ${error.message}`);
+    if (!data) throw new Error('Could not delete group: no record was removed.');
+
+    setGroups(prev => prev.filter(group => group.id !== groupId));
+    setEnrollments(prev => prev.filter(enrollment => enrollment.group_id !== groupId));
+    setAttendance(prev => prev.filter(record => record.group_id !== groupId));
+    setResources(prev => prev.filter(resource => resource.group_id !== groupId));
+    setQuizzes(prev => prev.filter(quiz => quiz.group_id !== groupId));
+    setSubmissions(prev => prev.filter(submission => !quizIds.has(submission.quiz_id)));
+  };
   const assignTeacherToGroup = async (groupId: string, teacherId: string) => {
     const teacher = accountUsers.find(u => u.id === teacherId);
     setGroups(prev => prev.map(g => g.id === groupId
@@ -1216,6 +1273,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           enrollStudentInGroup,
           unenrollStudentFromGroup,
           createGroup,
+          updateGroup,
+          deleteGroup,
           assignTeacherToGroup,
           assignAssistantToGroup,
           getLeaderboard,

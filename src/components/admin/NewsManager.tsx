@@ -16,6 +16,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { NewsItem } from '../../types';
 import { formatDate } from '../../lib/date';
+import { confirmMutation } from '../../lib/confirmMutation';
 
 const toLocalDateTimeInput = (value: string | Date) => {
   const date = value instanceof Date ? value : new Date(value);
@@ -79,6 +80,7 @@ export const NewsManager: React.FC = () => {
       setErrorMsg(copy ? 'Bildirishnoma 5–120 soniya oralig‘ida bo‘lishi kerak.' : 'Notification duration must be between 5 and 120 seconds.');
       return;
     }
+    if (!confirmMutation(language, 'save', title.trim())) return;
 
     try {
       if (editingItem) {
@@ -113,6 +115,8 @@ export const NewsManager: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
+    const item = news.find(newsItem => newsItem.id === id);
+    if (!confirmMutation(language, 'delete', item?.title || id)) return;
     setErrorMsg(null);
     try {
       await deleteNews(id);

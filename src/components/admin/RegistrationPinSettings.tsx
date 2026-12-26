@@ -3,6 +3,7 @@ import { Check, KeyRound, RefreshCw, Save } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { getSupabaseClient } from '../../lib/supabase';
 import { UserRole } from '../../types';
+import { confirmMutation } from '../../lib/confirmMutation';
 
 type RegistrationRole = Extract<UserRole, 'student' | 'teacher' | 'teacher_assistant'>;
 type PinConfig = Record<RegistrationRole, boolean>;
@@ -67,6 +68,7 @@ export const RegistrationPinSettings: React.FC = () => {
       setError(t('pin_six_digit_error'));
       return;
     }
+    if (!confirmMutation(language, 'save', roleLabel(role))) return;
     setSavingRole(role);
     setError(null);
     setMessage(null);

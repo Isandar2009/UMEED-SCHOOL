@@ -17,6 +17,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { formatDate } from '../../lib/date';
 import { QuizQuestion } from '../../types';
 import { getAccessibleGroupIds } from '../../lib/roles';
+import { confirmMutation } from '../../lib/confirmMutation';
 
 export const QuizEngine: React.FC = () => {
   const { currentUser } = useAuth();
@@ -97,12 +98,15 @@ export const QuizEngine: React.FC = () => {
   };
 
   const handleRemoveQuestion = (id: string) => {
+    const question = questions.find(item => item.id === id);
+    if (!confirmMutation(language, 'remove', question?.question || id)) return;
     setQuestions(questions.filter(q => q.id !== id));
   };
 
   const handleCreateQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || questions.length === 0 || !selectedGroupId) return;
+    if (!confirmMutation(language, 'save', title)) return;
 
     setErrorMsg(null);
     try {
@@ -129,6 +133,8 @@ export const QuizEngine: React.FC = () => {
   };
 
   const handleDeleteQuiz = async (id: string) => {
+    const quiz = quizzes.find(item => item.id === id);
+    if (!confirmMutation(language, 'delete', quiz?.title || id)) return;
     setErrorMsg(null);
     try {
       await deleteQuiz(id);

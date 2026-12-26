@@ -651,6 +651,8 @@ export const translations = {
   collected_word: { en: 'collected', uz: 'yig‘ildi' },
   overdue_word: { en: 'overdue', uz: 'muddati o‘tgan' },
   group_create_failed: { en: 'Could not create group.', uz: 'Guruhni yaratib bo‘lmadi.' },
+  group_update_failed: { en: 'Could not update group.', uz: 'Guruhni yangilab bo‘lmadi.' },
+  group_delete_failed: { en: 'Could not delete group.', uz: 'Guruhni o‘chirib bo‘lmadi.' },
   select_schedule_days: { en: 'Select at least one class day.', uz: 'Kamida bitta dars kunini tanlang.' },
   schedule_end_after_start: { en: 'End time must be after start time.', uz: 'Tugash vaqti boshlanish vaqtidan keyin bo‘lishi kerak.' },
 
@@ -1205,6 +1207,16 @@ export const translations = {
     en: 'Group "{name}" successfully created!',
     uz: '"{name}" guruhi muvaffaqiyatli yaratildi!'
   },
+  group_updated_successfully: {
+    en: 'Group "{name}" successfully updated.',
+    uz: '"{name}" guruhi muvaffaqiyatli yangilandi.'
+  },
+  group_deleted_successfully: {
+    en: 'Group "{name}" was deleted.',
+    uz: '"{name}" guruhi o‘chirildi.'
+  },
+  edit_group: { en: 'Edit group', uz: 'Guruhni tahrirlash' },
+  delete_group: { en: 'Delete group', uz: 'Guruhni o‘chirish' },
   groups_label: {
     en: 'Groups',
     uz: 'Guruh'

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Eye, EyeOff, KeyRound, Languages, Mail, Save, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { confirmMutation } from '../../lib/confirmMutation';
 import { AVATAR_OPTIONS, DEFAULT_AVATAR_ID, getAvatarDisplayUrl, getAvatarIdFromUrl, getAvatarUrl } from '../../lib/avatars';
 import { Badge } from './Badge';
 
@@ -41,6 +42,7 @@ export const AccountSettings: React.FC = () => {
 
   const handleProfileSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!confirmMutation(language, 'save', fullName.trim())) return;
     setSavingProfile(true);
     setProfileError(null);
     setProfileNotice(null);
@@ -73,6 +75,7 @@ export const AccountSettings: React.FC = () => {
       setPasswordError(language === 'uz' ? 'Joriy parolni kiriting.' : 'Enter your current password.');
       return;
     }
+    if (!confirmMutation(language, 'save', copy ? 'parol' : 'password')) return;
 
     setSavingPassword(true);
     try {
@@ -93,6 +96,7 @@ export const AccountSettings: React.FC = () => {
 
   const handleEmailSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!confirmMutation(language, 'save', email.trim())) return;
     setSavingEmail(true);
     setEmailError(null);
     setEmailNotice(null);

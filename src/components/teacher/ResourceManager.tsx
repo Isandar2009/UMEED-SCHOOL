@@ -16,6 +16,7 @@ import { ResourceAccess } from '../common/ResourceAccess';
 import { deleteResourceFile, uploadResourceFile } from '../../lib/resourceFiles';
 import { getAccessibleGroupIds } from '../../lib/roles';
 import { formatDate } from '../../lib/date';
+import { confirmMutation } from '../../lib/confirmMutation';
 
 export const ResourceManager: React.FC = () => {
   const { currentUser } = useAuth();
@@ -47,6 +48,8 @@ export const ResourceManager: React.FC = () => {
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !selectedGroupId || (sourceType === 'file' ? !file : !url.trim())) return;
+    const selectedGroup = myGroups.find(group => group.id === selectedGroupId);
+    if (!confirmMutation(language, 'save', `${title.trim()} · ${selectedGroup?.name || ''}`)) return;
 
     setErrorMsg(null);
     setIsUploading(true);
@@ -106,6 +109,7 @@ export const ResourceManager: React.FC = () => {
   };
 
   const handleDelete = async (resource: ResourceItem) => {
+    if (!confirmMutation(language, 'delete', resource.title)) return;
     setErrorMsg(null);
     try {
       await deleteResource(resource.id);

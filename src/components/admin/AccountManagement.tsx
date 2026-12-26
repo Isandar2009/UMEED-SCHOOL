@@ -26,6 +26,7 @@ import { StatCard } from '../common/StatCard';
 import { getSupabaseClient } from '../../lib/supabase';
 import { RegistrationPinSettings } from './RegistrationPinSettings';
 import { formatDate } from '../../lib/date';
+import { confirmMutation } from '../../lib/confirmMutation';
 
 type AccountForm = Pick<UserProfile, 'full_name' | 'email' | 'role'>;
 
@@ -139,6 +140,8 @@ export const AccountManagement: React.FC = () => {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const accountName = editing?.full_name || form.full_name;
+    if (!confirmMutation(language, 'save', accountName)) return;
     setBusy(true);
     setError(null);
     try {
@@ -154,7 +157,12 @@ export const AccountManagement: React.FC = () => {
     }
   };
 
-  const perform = async (action: () => Promise<void>, success: string) => {
+  const perform = async (
+    action: () => Promise<void>,
+    success: string,
+    confirmation?: { action: 'save' | 'delete' | 'remove'; subject: string }
+  ) => {
+    if (confirmation && !confirmMutation(language, confirmation.action, confirmation.subject)) return;
     setError(null);
     setNotice(null);
     try {
@@ -395,7 +403,8 @@ export const AccountManagement: React.FC = () => {
                                 title={t('remove_from_group')}
                                 onClick={() => void perform(
                                   () => removeStudentFromGroup(group.id, user.id),
-                                  t('student_removed_from_group')
+                                  t('student_removed_from_group'),
+                                  { action: 'remove', subject: `${user.full_name} · ${group.name}` }
                                 )}
                                 className="text-indigo-400 hover:text-rose-400 transition-colors"
                               >
@@ -409,7 +418,8 @@ export const AccountManagement: React.FC = () => {
                                 aria-label={t('remove_user_from_group', { name: user.full_name, group: group.name })}
                                 onClick={() => void perform(
                                   () => removeTeacherFromGroup(group.id),
-                                  t('group_removed_notice', { group: group.name })
+                                  t('group_removed_notice', { group: group.name }),
+                                  { action: 'remove', subject: `${user.full_name} · ${group.name}` }
                                 )}
                                 className="text-indigo-400 hover:text-rose-400 transition-colors"
                               >
@@ -422,7 +432,8 @@ export const AccountManagement: React.FC = () => {
                                 title={t('remove_assistant_from_group', { name: user.full_name, group: group.name })}
                                 onClick={() => void perform(
                                   () => assignAssistantToGroup(group.id, user.id, false),
-                                  t('group_removed_notice', { group: group.name })
+                                  t('group_removed_notice', { group: group.name }),
+                                  { action: 'remove', subject: `${user.full_name} · ${group.name}` }
                                 )}
                                 className="text-indigo-400 hover:text-rose-400 transition-colors"
                               >
@@ -438,7 +449,8 @@ export const AccountManagement: React.FC = () => {
                             title={t('assign_group', { group: group.name })}
                             onClick={() => void perform(
                               () => assignToGroup(group.id, user.id),
-                              t('assigned_to_group', { group: group.name })
+                              t('assigned_to_group', { group: group.name }),
+                              { action: 'save', subject: `${user.full_name} · ${group.name}` }
                             )}
                             className="shrink-0 rounded-xl border border-slate-700 bg-slate-900/60 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-emerald-500/40 hover:text-emerald-300 transition-colors flex items-center gap-1"
                           >
@@ -453,7 +465,8 @@ export const AccountManagement: React.FC = () => {
                             title={t('assign_assistant_to_group', { group: group.name })}
                             onClick={() => void perform(
                               () => assignAssistantToGroup(group.id, user.id, true),
-                              t('assistant_assigned_to_group', { group: group.name })
+                              t('assistant_assigned_to_group', { group: group.name }),
+                              { action: 'save', subject: `${user.full_name} · ${group.name}` }
                             )}
                             className="shrink-0 rounded-xl border border-slate-700 bg-slate-900/60 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-indigo-500/40 hover:text-indigo-300 transition-colors flex items-center gap-1"
                           >
@@ -492,7 +505,8 @@ export const AccountManagement: React.FC = () => {
                                   if (!group) return;
                                   void perform(
                                     () => addStudentToGroup(group.id, user.id),
-                                    t('enrolled_in_group', { group: group.name })
+                                    t('enrolled_in_group', { group: group.name }),
+                                    { action: 'save', subject: `${user.full_name} · ${group.name}` }
                                   );
                                 }}
                                 className="shrink-0 rounded-xl border border-indigo-500/30 bg-indigo-600/10 px-3 py-1.5 text-xs font-bold text-indigo-300 hover:bg-indigo-600/20 disabled:cursor-not-allowed disabled:opacity-40 transition-colors flex items-center gap-1"
@@ -532,7 +546,8 @@ export const AccountManagement: React.FC = () => {
                           disabled={!isActive}
                           onClick={() => void perform(
                             () => sendPasswordReset(user.email),
-                            t('password_reset_sent', { email: user.email })
+                            t('password_reset_sent', { email: user.email }),
+                            { action: 'save', subject: `${t('send_password_reset')} · ${user.email}` }
                           )}
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-400 hover:text-indigo-300 hover:border-indigo-500/40 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
                         >
@@ -544,10 +559,11 @@ export const AccountManagement: React.FC = () => {
                           title={isActive ? t('deactivate_account') : t('reactivate_account')}
                           disabled={currentUser?.id === user.id}
                           onClick={() => {
-                            if (isActive && !window.confirm(t('confirm_deactivate_account', { name: user.full_name }))) return;
+                            if (isActive && !confirmMutation(language, 'remove', user.full_name)) return;
                             void perform(
                               () => setAccountActive(user.id, !isActive),
-                              isActive ? t('account_deactivated') : t('account_reactivated')
+                              isActive ? t('account_deactivated') : t('account_reactivated'),
+                              isActive ? undefined : { action: 'save', subject: user.full_name }
                             );
                           }}
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-400 hover:text-amber-300 hover:border-amber-500/40 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
@@ -560,7 +576,7 @@ export const AccountManagement: React.FC = () => {
                           title={t('delete_account')}
                           disabled={currentUser?.id === user.id}
                           onClick={() => {
-                            if (window.confirm(t('confirm_delete_account', { name: user.full_name, email: user.email }))) {
+                            if (confirmMutation(language, 'delete', `${user.full_name} · ${user.email}`)) {
                               void perform(() => deleteAccount(user.id), t('account_deleted'));
                             }
                           }}

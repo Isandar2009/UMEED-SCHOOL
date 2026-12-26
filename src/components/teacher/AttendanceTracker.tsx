@@ -16,6 +16,7 @@ import { formatGroupSchedule, getGroupSchedule } from '../../lib/groupSchedule';
 import { AttendanceStatus } from '../../types';
 import { getAvatarDisplayUrl } from '../../lib/avatars';
 import { getAccessibleGroupIds } from '../../lib/roles';
+import { confirmMutation } from '../../lib/confirmMutation';
 
 export const AttendanceTracker: React.FC = () => {
   const { currentUser } = useAuth();
@@ -58,6 +59,8 @@ export const AttendanceTracker: React.FC = () => {
   };
 
   const handleSetStatus = async (studentId: string, status: AttendanceStatus) => {
+    const student = enrolledStudents.find(item => item.id === studentId);
+    if (!confirmMutation(language, 'save', `${student?.full_name || ''} · ${selectedDate}`)) return;
     setSaveErrorMsg(null);
     try {
       await markAttendance(selectedGroupId, studentId, selectedDate, status);
@@ -67,6 +70,7 @@ export const AttendanceTracker: React.FC = () => {
   };
 
   const handleMarkAllPresent = async () => {
+    if (!confirmMutation(language, 'save', `${selectedGroup?.name || ''} · ${selectedDate}`)) return;
     setSaveErrorMsg(null);
     try {
       await Promise.all(enrolledStudents.map(student =>

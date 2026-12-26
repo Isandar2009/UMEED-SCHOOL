@@ -20,6 +20,7 @@ import { StatCard } from '../common/StatCard';
 import { PaymentRecord, PaymentStatus, UserProfile } from '../../types';
 import { formatDate } from '../../lib/date';
 import { getPaymentStatus, getPaymentSummary, getPaymentsForStudents } from '../../lib/payments';
+import { confirmMutation } from '../../lib/confirmMutation';
 
 type PaymentTableRow =
   | {
@@ -169,6 +170,8 @@ export const PaymentTracker: React.FC = () => {
   const handleCreatePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudentId) return;
+    const selectedStudent = students.find(student => student.id === selectedStudentId);
+    if (!confirmMutation(language, 'save', `${selectedStudent?.full_name || ''} · ${month}`)) return;
 
     setActionError(null);
     try {
@@ -187,6 +190,8 @@ export const PaymentTracker: React.FC = () => {
 
   const handleSaveDueDate = async (id: string) => {
     if (newDueDate) {
+      const payment = payments.find(item => item.id === id);
+      if (!confirmMutation(language, 'save', `${payment?.student_name || ''} · ${payment?.month || ''}`)) return;
       setActionError(null);
       try {
         await updatePaymentStatus(id, payments.find(p => p.id === id)?.status || 'pending', newDueDate);
@@ -199,6 +204,8 @@ export const PaymentTracker: React.FC = () => {
   };
 
   const handlePaymentStatus = async (id: string, status: PaymentStatus) => {
+    const payment = payments.find(item => item.id === id);
+    if (!confirmMutation(language, 'save', `${payment?.student_name || ''} · ${payment?.month || ''}`)) return;
     setActionError(null);
     try {
       await updatePaymentStatus(id, status);
